@@ -197,56 +197,57 @@ def _build_ship_3d_addons(ship_id: str, p: dict[str, float]):
             _add_lantern(bm, lx, sy + 0.008 * sc + ly_o, zmin + 0.006 * sc, sc * 0.90)
 
     elif ship_id == "gr_ironclad":
-        # 1. КОМПАКТНЫЙ ХИЩНЫЙ СТАЛЬНОЙ ШИПАСТЫЙ ТАРАН СТРОГО НА НОСУ (+Z)!
+        # 1. КОМПАКТНЫЙ ХИЩНЫЙ СТАЛЬНОЙ ШИПАСТЫЙ ТАРАН ПЛОТНО В НОСУ (+Z)!
         ny = by - 0.024 * sc
-        nz = zmax + 0.008 * sc
-        add_box(bm, 0.0, ny, nz + 0.035 * sc, 0.030 * sc, 0.034 * sc, 0.115 * sc, mat_idx=1)
-        add_box(bm, 0.0, ny, nz + 0.095 * sc, 0.014 * sc, 0.016 * sc, 0.068 * sc, mat_idx=1)
+        nz = zmax - 0.010 * sc
+        add_box(bm, 0.0, ny, nz + 0.025 * sc, 0.030 * sc, 0.034 * sc, 0.125 * sc, mat_idx=1)
+        add_box(bm, 0.0, ny, nz + 0.090 * sc, 0.014 * sc, 0.016 * sc, 0.068 * sc, mat_idx=1)
         for k in range(3):
-            add_cone(bm, 0.0, ny + 0.024 * sc, nz + (0.01 + k * 0.032) * sc, r1=0.008 * sc, r2=0.0015 * sc, height=0.024 * sc, segs=6, mat_idx=1)
-        # 2. Тонкий кованый бронепояс + алая кайма ПЛОТНО на верхнем фальшборте (y = my, не закрывая пушки!)
+            add_cone(bm, 0.0, ny + 0.024 * sc, nz + (0.005 + k * 0.032) * sc, r1=0.008 * sc, r2=0.0015 * sc, height=0.024 * sc, segs=6, mat_idx=1)
+        # 2. Кованый бронепояс + алая кайма ПЛОТНО ВРОСШИЕ в борт по реальной линии миделя (без зазора!)
+        belt_y = my - 0.036 * sc
         for s in (-1, 1):
-            add_box(bm, s * (mx * 0.99), my + 0.003 * sc, 0.0, 0.009 * sc, 0.014 * sc, L * 0.36, mat_idx=1)
-            add_box(bm, s * (mx * 1.00), my + 0.012 * sc, 0.0, 0.007 * sc, 0.007 * sc, L * 0.35, mat_idx=3)
+            add_box(bm, s * (mx * 0.91), belt_y, 0.0, 0.016 * sc, 0.016 * sc, L * 0.34, mat_idx=1)
+            add_box(bm, s * (mx * 0.93), belt_y + 0.010 * sc, 0.0, 0.010 * sc, 0.007 * sc, L * 0.33, mat_idx=3)
         # 3. Кованая зубчатая корона и 3 алых фонаря ПЛОТНО на кромке гакаборта (sy)!
-        add_box(bm, 0.0, sy + 0.002 * sc, zmin + 0.010 * sc, sx * 1.94, 0.014 * sc, 0.018 * sc, mat_idx=1)
+        add_box(bm, 0.0, sy + 0.002 * sc, zmin + 0.010 * sc, sx * 1.90, 0.014 * sc, 0.018 * sc, mat_idx=1)
         for k in range(-2, 3):
             add_box(bm, k * sx * 0.42, sy + 0.014 * sc, zmin + 0.010 * sc, 0.014 * sc, 0.014 * sc, 0.016 * sc, mat_idx=3)
         for lx, ly_o in ((-sx * 0.66, 0.0), (0.0, 0.010 * sc), (sx * 0.66, 0.0)):
             _add_lantern(bm, lx, sy + 0.010 * sc + ly_o, zmin + 0.008 * sc, sc * 0.85)
 
     elif ship_id == "gr_xebec":
-        # 1. Вытянутый острый корсарский форштевень-клюв (+Z)
-        ny = by + 0.006 * sc
-        nz = zmax + 0.012 * sc
-        add_box(bm, 0.0, ny + 0.006 * sc, nz + 0.028 * sc, 0.018 * sc, 0.016 * sc, 0.110 * sc, mat_idx=0)
-        add_box(bm, 0.0, ny + 0.015 * sc, nz + 0.042 * sc, 0.012 * sc, 0.008 * sc, 0.095 * sc, mat_idx=3)
-        # 2. Ряд из 8 изящных бронзовых абордажных шипов СТРОГО по линии верхнего фальшборта (my)!
+        # 1. Вытянутый острый корсарский форштевень-клюв ПЛОТНО ВРОСШИЙ в нос (+Z)!
+        ny = by - 0.012 * sc
+        nz = zmax - 0.030 * sc
+        add_box(bm, 0.0, ny + 0.004 * sc, nz + 0.025 * sc, 0.020 * sc, 0.018 * sc, 0.125 * sc, mat_idx=0)
+        add_box(bm, 0.0, ny + 0.014 * sc, nz + 0.042 * sc, 0.012 * sc, 0.009 * sc, 0.105 * sc, mat_idx=3)
+        # 2. Ряд из 8 бронзовых абордажных шипов СТРОГО В ДЕРЕВЕ фальшборта (mx * 0.90, без выноса в воздух!)
         for s in (-1, 1):
-            add_box(bm, s * (mx * 0.99), my + 0.002 * sc, 0.0, 0.008 * sc, 0.010 * sc, L * 0.44, mat_idx=3)
+            add_box(bm, s * (mx * 0.90), my + 0.000 * sc, 0.0, 0.014 * sc, 0.010 * sc, L * 0.36, mat_idx=3)
             for k in range(8):
-                sz_k = -L * 0.20 + k * (L * 0.058)
-                add_cone(bm, s * (mx * 0.99), my + 0.018 * sc, sz_k, r1=0.0065 * sc, r2=0.0012 * sc, height=0.032 * sc, segs=6, mat_idx=1)
+                sz_k = -L * 0.16 + k * (L * 0.046)
+                add_cone(bm, s * (mx * 0.90), my + 0.016 * sc, sz_k, r1=0.0065 * sc, r2=0.0012 * sc, height=0.030 * sc, segs=6, mat_idx=1)
         # 3. Кормовая корона и 3 фонаря плотно на кромке sy!
-        add_box(bm, 0.0, sy + 0.002 * sc, zmin + 0.008 * sc, sx * 1.92, 0.012 * sc, 0.016 * sc, mat_idx=1)
-        for lx, ly_o in ((-sx * 0.66, 0.0), (0.0, 0.008 * sc), (sx * 0.66, 0.0)):
+        add_box(bm, 0.0, sy + 0.002 * sc, zmin + 0.008 * sc, sx * 1.88, 0.012 * sc, 0.016 * sc, mat_idx=1)
+        for lx, ly_o in ((-sx * 0.64, 0.0), (0.0, 0.008 * sc), (sx * 0.64, 0.0)):
             _add_lantern(bm, lx, sy + 0.006 * sc + ly_o, zmin + 0.006 * sc, sc * 0.85)
 
-    else:  # gr_flagship — Архифлагман Предела (104-пушечный королевский гигант!)
-        # 1. Золотая крылатая астролябия на носу (+Z)
-        ny = by + 0.018 * sc
-        nz = zmax + 0.008 * sc
-        add_box(bm, 0.0, ny, nz, 0.026 * sc, 0.040 * sc, 0.072 * sc, mat_idx=1)
+    else:  # gr_flagship — Архифлагман Предела (98-пушечный королевский гигант!)
+        # 1. Золотая крылатая астролябия ПЛОТНО В НОСУ (+Z)!
+        ny = by - 0.026 * sc
+        nz = zmax - 0.032 * sc
+        add_box(bm, 0.0, ny, nz + 0.012 * sc, 0.028 * sc, 0.042 * sc, 0.088 * sc, mat_idx=1)
         for s in (-1, 1):
-            add_box(bm, s * 0.042 * sc, ny + 0.022 * sc, nz - 0.014 * sc, 0.064 * sc, 0.012 * sc, 0.034 * sc, mat_idx=1, rot_z=math.radians(s * 24))
-            add_box(bm, s * 0.056 * sc, ny + 0.042 * sc, nz - 0.032 * sc, 0.052 * sc, 0.010 * sc, 0.028 * sc, mat_idx=1, rot_z=math.radians(s * 36))
-            # Тонкие золочёные балконы-эркеры плотно на боках кормы
-            add_box(bm, s * (sx * 0.96), sy - 0.042 * sc, zmin + 0.095 * sc, 0.018 * sc, 0.044 * sc, 0.140 * sc, mat_idx=1)
-            add_box(bm, s * (sx * 1.03), sy - 0.042 * sc, zmin + 0.095 * sc, 0.006 * sc, 0.028 * sc, 0.110 * sc, mat_idx=2)
+            add_box(bm, s * 0.040 * sc, ny + 0.018 * sc, nz - 0.010 * sc, 0.062 * sc, 0.012 * sc, 0.034 * sc, mat_idx=1, rot_z=math.radians(s * 24))
+            add_box(bm, s * 0.052 * sc, ny + 0.034 * sc, nz - 0.026 * sc, 0.050 * sc, 0.010 * sc, 0.028 * sc, mat_idx=1, rot_z=math.radians(s * 36))
+            # Золочёные боковые кормовые галереи-эркеры ПЛОТНО ПРИЖАТЫ к стенкам рубки (sx * 0.78)!
+            add_box(bm, s * (sx * 0.78), sy - 0.048 * sc, zmin + 0.082 * sc, 0.026 * sc, 0.042 * sc, 0.130 * sc, mat_idx=1)
+            add_box(bm, s * (sx * 0.85), sy - 0.048 * sc, zmin + 0.082 * sc, 0.008 * sc, 0.026 * sc, 0.100 * sc, mat_idx=2)
         # 2. Королевская золотая барочная корона и 4 больших золотых фонаря ПЛОТНО на кромке кормы sy!
-        add_box(bm, 0.0, sy + 0.004 * sc, zmin + 0.010 * sc, sx * 1.96, 0.018 * sc, 0.022 * sc, mat_idx=1)
-        for lx, ly_o in ((-sx * 0.72, 0.0), (-sx * 0.24, 0.010 * sc), (sx * 0.24, 0.010 * sc), (sx * 0.72, 0.0)):
-            _add_lantern(bm, lx, sy + 0.010 * sc + ly_o, zmin + 0.008 * sc, sc * 0.78)
+        add_box(bm, 0.0, sy + 0.002 * sc, zmin + 0.010 * sc, sx * 1.72, 0.018 * sc, 0.022 * sc, mat_idx=1)
+        for lx, ly_o in ((-sx * 0.64, 0.0), (-sx * 0.22, 0.010 * sc), (sx * 0.22, 0.010 * sc), (sx * 0.64, 0.0)):
+            _add_lantern(bm, lx, sy + 0.008 * sc + ly_o, zmin + 0.008 * sc, sc * 0.78)
 
     return bm
 
