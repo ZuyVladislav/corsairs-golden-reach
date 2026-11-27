@@ -225,12 +225,13 @@ def add_detailed_building(
     add_box(bm, dx, 0.56, dz, 0.86, 1.12, 0.14, mat_idx=mat_wood, uv_scale=0.8, rot_z=door_rot)
     add_box(bm, dx + nx * 0.16, 1.18, dz + nz * 0.16, 1.16, 0.12, 0.44, mat_idx=mat_beam, rot_z=door_rot)
 
-    # 7. Навесной 3D-балкон на 2-м этаже
+    # 7. Навесной 3D-балкон на 2-м этаже (изящные пропорции)
     if with_balcony and not ruined and eff_h >= 2.2:
-        bx = cx + nx * (front_dist + 0.34)
-        bz = cz + nz * (front_dist + 0.34)
-        add_box(bm, bx, eff_h * 0.55, bz, min(w, d) * 0.68, 0.10, 0.62, mat_idx=mat_wood, rot_z=door_rot)
-        add_box(bm, bx + nx * 0.28, eff_h * 0.55 + 0.36, bz + nz * 0.28, min(w, d) * 0.68, 0.07, 0.07, mat_idx=mat_beam, rot_z=door_rot)
+        bx = cx + nx * (front_dist + 0.24)
+        bz = cz + nz * (front_dist + 0.24)
+        bw = min(w, d) * 0.54
+        add_box(bm, bx, eff_h * 0.55, bz, bw, 0.09, 0.42, mat_idx=mat_wood, rot_z=door_rot)
+        add_box(bm, bx + nx * 0.19, eff_h * 0.55 + 0.32, bz + nz * 0.19, bw, 0.06, 0.06, mat_idx=mat_beam, rot_z=door_rot)
 
     # 8. Портик с колоннами (для Резиденций / Бирж)
     if with_portico:
@@ -299,28 +300,30 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     add_box(bm, -16.0, 0.9, 15.5, 14.0, 2.2, 2.8, mat_idx=1, uv_scale=0.3, rot_z=math.radians(24))
     add_box(bm,  16.0, 0.9, 15.5, 14.0, 2.2, 2.8, mat_idx=1, uv_scale=0.3, rot_z=math.radians(-24))
 
-    # 3. ЦЕНТР ПЛОЩАДИ (разный для 6 планировок!)
-    center_obs_r = 1.75
+    # 3. ЦЕНТР ПЛОЩАДИ (сдвинут чуть севернее z=-1.75, чтобы южный променад оставался чистым для прогулок NPC!)
+    cz_fnt = -1.75
+    center_obs_r = 1.72
     if layout in (0, 2):
-        # Восьмигранный мраморный ФОНТАН с водой и шпилем
-        add_cylinder(bm, 0.0, 0.16, 0.0, 1.55, 0.32, segs=12, mat_idx=1, uv_scale=0.8)
-        add_cylinder(bm, 0.0, 0.29, 0.0, 1.34, 0.04, segs=12, mat_idx=7)
-        add_cylinder(bm, 0.0, 0.72, 0.0, 0.34, 0.96, segs=10, mat_idx=1)
-        add_cone(bm, 0.0, 1.24, 0.0, 0.68, 0.18, 0.24, segs=10, mat_idx=1)
-        add_cone(bm, 0.0, 1.58, 0.0, 0.18, 0.02, 0.48, segs=8, mat_idx=9)
+        # Восьмигранный мраморный ФОНТАН с бирюзовой водой и золотым шпилем
+        add_cylinder(bm, 0.0, 0.17, cz_fnt, 1.54, 0.34, segs=12, mat_idx=1, uv_scale=0.8)
+        add_cylinder(bm, 0.0, 0.32, cz_fnt, 1.38, 0.05, segs=12, mat_idx=7)
+        add_cylinder(bm, 0.0, 0.74, cz_fnt, 0.32, 0.94, segs=10, mat_idx=1)
+        add_cone(bm, 0.0, 1.24, cz_fnt, 0.66, 0.18, 0.24, segs=10, mat_idx=1)
+        add_cylinder(bm, 0.0, 1.36, cz_fnt, 0.56, 0.05, segs=10, mat_idx=7)
+        add_cone(bm, 0.0, 1.62, cz_fnt, 0.16, 0.02, 0.46, segs=8, mat_idx=9)
     elif layout in (1, 4):
         # Памятник-ОБЕЛИСК мореходам / компас-арка
-        add_box(bm, 0.0, 0.22, 0.0, 2.2, 0.44, 2.2, mat_idx=1, uv_scale=0.7)
-        add_box(bm, 0.0, 0.60, 0.0, 1.4, 0.36, 1.4, mat_idx=1, uv_scale=0.7)
-        add_cone(bm, 0.0, 2.10, 0.0, 0.56, 0.14, 2.65, segs=4, mat_idx=1, uv_scale=0.5)
-        add_cone(bm, 0.0, 3.60, 0.0, 0.22, 0.02, 0.42, segs=8, mat_idx=9)
+        add_box(bm, 0.0, 0.22, cz_fnt, 2.1, 0.44, 2.1, mat_idx=1, uv_scale=0.7)
+        add_box(bm, 0.0, 0.60, cz_fnt, 1.35, 0.36, 1.35, mat_idx=1, uv_scale=0.7)
+        add_cone(bm, 0.0, 2.10, cz_fnt, 0.54, 0.14, 2.65, segs=4, mat_idx=1, uv_scale=0.5)
+        add_cone(bm, 0.0, 3.60, cz_fnt, 0.22, 0.02, 0.42, segs=8, mat_idx=9)
     else:
-        # Оживленный РЫНОЧНЫЙ ОСТРОВ с двумя шатрами и колодцем/виселицей-флагштоком
-        add_market_stall(bm, -0.95, 0.0, rot_z=0.15, mat_wood=4, mat_beam=5, mat_tent=12)
-        add_market_stall(bm,  0.95, 0.0, rot_z=-0.15, mat_wood=4, mat_beam=5, mat_tent=12)
-        add_cylinder(bm, 0.0, 1.65, 0.0, 0.08, 3.3, segs=6, mat_idx=5)
-        add_box(bm, 0.42, 2.9, 0.0, 0.85, 0.56, 0.04, mat_idx=6)
-        center_obs_r = 1.95
+        # Оживленный РЫНОЧНЫЙ ОСТРОВ с двумя шатрами и флагштоком
+        add_market_stall(bm, -0.92, cz_fnt, rot_z=0.15, mat_wood=4, mat_beam=5, mat_tent=12)
+        add_market_stall(bm,  0.92, cz_fnt, rot_z=-0.15, mat_wood=4, mat_beam=5, mat_tent=12)
+        add_cylinder(bm, 0.0, 1.65, cz_fnt, 0.08, 3.3, segs=6, mat_idx=5)
+        add_box(bm, 0.42, 2.9, cz_fnt, 0.85, 0.56, 0.04, mat_idx=6)
+        center_obs_r = 1.92
 
     # 4. ГЛАВНЫЕ ЗДАНИЯ ГОРОДА (север = Резиденция/Биржа, запад = Таверна+Магазин, восток = Верфь+Склады)
     # Север: Резиденция / Дворец / Цитадель
@@ -423,7 +426,10 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     for k in range(8):
         a0 = k * math.pi / 4.0
         a1 = (k + 1) * math.pi / 4.0
-        walls.append((math.cos(a0) * center_obs_r, math.sin(a0) * center_obs_r, math.cos(a1) * center_obs_r, math.sin(a1) * center_obs_r))
+        walls.append((
+            math.cos(a0) * center_obs_r, cz_fnt + math.sin(a0) * center_obs_r,
+            math.cos(a1) * center_obs_r, cz_fnt + math.sin(a1) * center_obs_r,
+        ))
     pat_model = build_walkmesh_walls(walls, y0=0.0, y1=1.55)
     st_pat = write_cff(os.path.join(game_dir, "RESOURCE", "MODELS", f"Patch_{prefix}.cff"), pat_model)
 
@@ -445,15 +451,24 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
         (1,  0.000, 0.000, -4.800, 0.000, -0.75, 0.0, -5.15, 1.50, 0.15, 0.80, "townhall"),
         (4,  0.000, 0.000, -4.000, 0.000, -0.05, 0.0, -4.05, 0.10, 0.10, 0.10, "townhall"),
     ]
-    # 16 точек горожан/стражи строго на чистой брусчатке (радиус > 2.6 от центра!)
-    npc_spots = [
-        (-2.8,  4.2, 0.4), ( 2.8,  4.2, 5.8), (-3.2,  0.2, 1.5), ( 3.2,  0.2, 4.7),
-        (-2.8, -3.6, 2.4), ( 2.8, -3.6, 3.8), (-1.5,  5.6, 0.1), ( 1.5,  5.6, 6.1),
-        (-3.9,  1.6, 1.1), ( 3.9,  1.6, 5.0), (-3.9, -1.0, 2.0), ( 3.9, -1.0, 4.2),
-        (-1.2, -4.3, 0.0), ( 1.2, -4.3, 0.0), (-3.6,  5.3, 0.7), ( 3.6,  5.3, 5.5),
+    # Точки прогулок (type=3) строго в выпуклом южном променаде (z >= 0.85),
+    # поэтому прямые маршруты zombi.dll НИКОГДА не пересекают фонтан/обелиск в (0, -1.75)!
+    walk_spots = [
+        (-3.6,  1.2, 1.2), ( 3.6,  1.2, 5.0),
+        (-3.4,  2.8, 0.9), ( 3.4,  2.8, 5.3),
+        (-2.8,  4.4, 0.4), ( 2.8,  4.4, 5.8),
+        (-1.4,  5.6, 0.1), ( 1.4,  5.6, 6.1),
+        ( 0.0,  2.4, 3.1), ( 0.0,  4.6, 0.0),
     ]
-    for idx, (gx, gz, ga) in enumerate(npc_spots):
-        lt = 5 if idx % 4 == 0 else (11 if idx in (12, 13) else 3)
+    for gx, gz, ga in walk_spots:
+        locs.append((3, gx, 0.0, gz, ga, gx - 0.05, 0.0, gz - 0.05, 0.10, 0.10, 0.10, "none"))
+    # Статичные посты стражи и квестовых NPC (type=5 и type=11) по северным флангам и у ворот
+    static_spots = [
+        (5,  -3.6, -3.9, 0.6), (5,   3.6, -3.9, 5.6),
+        (5,  -1.6,  6.2, 3.1), (5,   1.6,  6.2, 3.1),
+        (11, -1.5, -4.2, 0.0), (11,  1.5, -4.2, 0.0),
+    ]
+    for lt, gx, gz, ga in static_spots:
         locs.append((lt, gx, 0.0, gz, ga, gx - 0.05, 0.0, gz - 0.05, 0.10, 0.10, 0.10, "none"))
 
     lines = [
