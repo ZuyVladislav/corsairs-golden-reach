@@ -84,21 +84,19 @@ def _rework_beltrop_to_corvin(base_tex_dir: str, target_tex_dir: str):
     ]:
         _tint_fabric_tf(os.path.join(base_tex_dir, fn), os.path.join(target_tex_dir, fn), col, strength=st)
 
-    # Полная переработка лица bell_head.tf: чёрная корсарская повязка на один глаз + косая лента + темная густая борода
+    # Лицо Корвина Вейла (bell_head.tf): 3D-повязка на один глаз добавлена в Blender, а на текстуре даём суровый морской загар и шрам на щеке
     bsrc = os.path.join(base_tex_dir, "bell_head.tf")
     if os.path.exists(bsrc):
         im, meta = read_tf(bsrc)
         rgb = im.convert("RGB")
         w, h = rgb.size
         dr = ImageDraw.Draw(rgb)
-        # Черная повязка на левом/правом глазу и тонкая кожаная лента по диагонали
-        dr.ellipse([int(w * 0.54), int(h * 0.33), int(w * 0.69), int(h * 0.45)], fill=(20, 18, 22), outline=(64, 52, 42), width=2)
-        dr.line([(int(w * 0.15), int(h * 0.25)), (int(w * 0.88), int(h * 0.44))], fill=(22, 20, 24), width=3)
-        # Затемняем седую бородку и добавляем тёплый морской загар
+        # Выразительный тонкий шрам на щеке и потемневшая седая бородка
+        dr.line([(int(w * 0.18), int(h * 0.54)), (int(w * 0.36), int(h * 0.68))], fill=(142, 74, 62), width=max(2, w // 256))
         arr = np.asarray(rgb, dtype=np.float32)
-        arr[:, :, 0] = np.clip(arr[:, :, 0] * 0.96, 0, 255)
-        arr[:, :, 1] = np.clip(arr[:, :, 1] * 0.88, 0, 255)
-        arr[:, :, 2] = np.clip(arr[:, :, 2] * 0.82, 0, 255)
+        arr[:, :, 0] = np.clip(arr[:, :, 0] * 0.94, 0, 255)
+        arr[:, :, 1] = np.clip(arr[:, :, 1] * 0.85, 0, 255)
+        arr[:, :, 2] = np.clip(arr[:, :, 2] * 0.78, 0, 255)
         write_tf(os.path.join(target_tex_dir, "bell_head.tf"), Image.fromarray(arr.astype(np.uint8), "RGB"), has_alpha=bool(meta["has_alpha"]), n_mips=meta["n_mips"])
 
 

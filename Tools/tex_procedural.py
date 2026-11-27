@@ -304,3 +304,11 @@ def generate_core_texture_pack(tex_dir: str) -> list[str]:
         write_tf(os.path.join(tex_dir, fname), im, has_alpha=False)
         written.append(fname)
     return written
+
+
+if __name__ == "__main__":
+    import sys
+    target_dir = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    tex_out = os.path.join(target_dir, "RESOURCE", "TEXTURES") if os.path.isdir(os.path.join(target_dir, "RESOURCE")) else target_dir
+    files = generate_core_texture_pack(tex_out)
+    print(f"[TEX] Generated {len(files)} procedural 3D textures in {tex_out}")

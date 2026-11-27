@@ -446,6 +446,7 @@ def write_cff(path: str, model: CffModel, character_mode: bool = False) -> dict:
         bsp_blob = b""
         bsp_off = 0
 
+    model_radius = model.lod_dist if model.lod_dist > 0.0 else math.sqrt(sx * sx + sy * sy + sz * sz) * 1.35
     header = struct.pack(
         "<ffffffIIIIf",
         ox,
@@ -458,7 +459,7 @@ def write_cff(path: str, model: CffModel, character_mode: bool = False) -> dict:
         nmat,
         1,
         bsp_off,
-        model.lod_dist,
+        model_radius,
     )
 
     full = header + tex_blob + mat_blob + lod_blob + bsp_blob

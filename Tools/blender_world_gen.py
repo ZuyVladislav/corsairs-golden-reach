@@ -608,7 +608,7 @@ def build_all_interiors(game_dir: str) -> list[str]:
         pal = STYLE_PALETTE[style]
         tex_names = [pal["floor_int"], pal["stone"], pal["beam"], pal["wood"], "gr_wood_dark.tga", "gr_window_warm.tga", pal["banner"], "gr_gold_metal.tga", pal["tent"]]
         bm = bmesh.new()
-        _build_room_shell(bm, -2.0, 2.0, -2.2, 2.0, 2.1, 0, 1, 4)
+        _build_room_shell(bm, -2.0, 2.0, -2.2, 3.1, 2.2, 0, 1, 4)
         # Прилавок торговца
         add_box(bm, 0.0, 0.24, -0.85, 2.4, 0.48, 0.44, mat_idx=3)
         add_box(bm, 0.0, 0.50, -0.85, 2.55, 0.05, 0.52, mat_idx=2)
@@ -618,7 +618,7 @@ def build_all_interiors(game_dir: str) -> list[str]:
             add_box(bm, sx, 0.28, -0.2, 0.62, 0.56, 0.62, mat_idx=3)
             add_box(bm, sx, 0.72, -0.2, 0.48, 0.34, 0.48, mat_idx=8)
             add_cylinder(bm, sx, 0.28, 0.75, 0.22, 0.56, segs=8, mat_idx=3)
-        add_box(bm, 0.0, 0.62, 1.94, 0.86, 1.24, 0.08, mat_idx=3)
+        add_box(bm, 0.0, 0.62, 3.04, 0.86, 1.24, 0.08, mat_idx=3)
         add_quad_sd(bm, (-0.7, 0.85, -2.14), (-0.7, 1.85, -2.14), (0.7, 1.85, -2.14), (0.7, 0.85, -2.14), 6)
         add_cylinder(bm, 0.0, 1.72, 0.1, 0.42, 0.08, segs=12, mat_idx=7)
         lights = [((0.0, 1.65, 0.0), (0.92, 0.80, 0.56), 4.6), ((0.0, 1.2, -1.2), (0.75, 0.60, 0.40), 3.6)]
@@ -649,7 +649,7 @@ def build_all_interiors(game_dir: str) -> list[str]:
         pal = STYLE_PALETTE[style]
         tex_names = ["gr_wood_dark.tga", pal["stone"], pal["beam"], pal["wood"], "gr_wood_beam.tga", "gr_window_blue.tga", pal["banner"], "gr_gold_metal.tga", "gr_iron_dark.tga"]
         bm = bmesh.new()
-        _build_room_shell(bm, -2.2, 2.2, -2.3, 2.0, 2.2, 0, 1, 4)
+        _build_room_shell(bm, -2.2, 2.2, -2.3, 3.1, 2.25, 0, 1, 4)
         # Чертёжный стол корабела
         add_box(bm, 0.0, 0.30, -0.85, 2.2, 0.60, 0.56, mat_idx=3)
         # 3D-макет корпуса фрегата прямо на столе!
@@ -661,7 +661,7 @@ def build_all_interiors(game_dir: str) -> list[str]:
         add_box(bm,  1.85, 0.55, 0.1, 0.55, 1.1, 2.4, mat_idx=2)
         add_cylinder(bm, 1.55, 1.25, -1.5, 0.44, 0.08, segs=12, mat_idx=3)  # штурвал на стене
         add_box(bm, -1.55, 1.2, -1.9, 0.18, 0.95, 0.14, mat_idx=8)  # якорь
-        add_box(bm, 0.0, 0.62, 1.94, 0.86, 1.24, 0.08, mat_idx=3)
+        add_box(bm, 0.0, 0.62, 3.04, 0.86, 1.24, 0.08, mat_idx=3)
         add_box(bm, 2.14, 1.2, 0.0, 0.06, 1.1, 1.2, mat_idx=5)  # окно на гавань
         lights = [((0.0, 1.75, 0.0), (0.85, 0.78, 0.62), 4.8), ((1.8, 1.2, 0.0), (0.55, 0.65, 0.78), 3.8)]
         tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.33, 0.31, 0.28))
@@ -690,73 +690,72 @@ def build_all_interiors(game_dir: str) -> list[str]:
         pal = STYLE_PALETTE[style]
         tex_names = [pal["floor_int"], pal["stone"], pal["beam"], pal["wood"], "gr_carpet_royal.tga", "gr_window_warm.tga", pal["banner"], "gr_gold_metal.tga"]
         bm = bmesh.new()
-        _build_room_shell(bm, -2.5, 2.5, -2.6, 2.2, 2.65, 0, 1, 1)
+        _build_room_shell(bm, -2.5, 2.5, -2.6, 3.3, 2.65, 0, 1, 1)
         # Ковровая дорожка от входа к трону/столу губернатора
-        add_quad_sd(bm, (-0.75, 0.01, -2.2), (0.75, 0.01, -2.2), (0.75, 0.01, 1.9), (-0.75, 0.01, 1.9), 4)
+        add_quad_sd(bm, (-0.75, 0.01, -2.2), (0.75, 0.01, -2.2), (0.75, 0.01, 2.9), (-0.75, 0.01, 2.9), 4)
         # 4 парадных колонны по флангам
         for cx in (-1.65, 1.65):
             for cz in (-1.2, 0.7):
                 add_cylinder(bm, cx, 1.32, cz, 0.18, 2.60, segs=10, mat_idx=1)
                 add_box(bm, cx, 2.50, cz, 0.46, 0.20, 0.46, mat_idx=7)
-        # Возвышение, резной стол и высокое кресло главы колонии
-        add_box(bm, 0.0, 0.06, -1.75, 2.8, 0.12, 1.4, mat_idx=1)
-        add_box(bm, 0.0, 0.36, -1.15, 1.85, 0.56, 0.54, mat_idx=3)
-        add_box(bm, 0.0, 0.65, -2.10, 0.72, 1.15, 0.24, mat_idx=2)
+        # Резной стол и высокое кресло главы колонии (на уровне пола y=0, чтобы движок ставил NPC точно на стул!)
+        add_box(bm, 0.0, 0.28, -1.10, 1.75, 0.48, 0.48, mat_idx=3)
+        add_box(bm, 0.0, 0.56, -1.85, 0.72, 1.05, 0.20, mat_idx=2)
         # Огромные знамёна и витражи за спиной
         add_quad_sd(bm, (-1.9, 0.65, -2.54), (-1.9, 2.35, -2.54), (-0.8, 2.35, -2.54), (-0.8, 0.65, -2.54), 6)
         add_quad_sd(bm, ( 0.8, 0.65, -2.54), ( 0.8, 2.35, -2.54), ( 1.9, 2.35, -2.54), ( 1.9, 0.65, -2.54), 6)
         add_box(bm, 0.0, 1.55, -2.54, 1.2, 1.45, 0.06, mat_idx=5)
         add_cylinder(bm, 0.0, 2.05, -0.2, 0.68, 0.08, segs=14, mat_idx=7)
-        add_box(bm, 0.0, 0.65, 2.14, 0.96, 1.30, 0.09, mat_idx=3)
+        add_box(bm, 0.0, 0.65, 3.24, 0.96, 1.30, 0.09, mat_idx=3)
         lights = [((0.0, 1.95, -0.2), (0.95, 0.84, 0.60), 5.6), ((0.0, 1.50, -2.0), (0.85, 0.70, 0.46), 4.5)]
         tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.35, 0.32, 0.28))
         bm.free()
         texs, meshes = merge_meshes_by_texture(tris)
         write_cff(os.path.join(mod_dir, cff_n), CffModel(textures=texs, meshes=meshes, build_bsp=True))
         locs = [
-            (4,  0.000, 0.000,  1.100, 3.142, -0.05, 0.0,  1.05, 0.10, 0.10, 0.10, "sea"),
-            (5,  0.000, 0.000, -1.650, 0.000, -0.60, 0.0, -0.90, 1.20, 0.10, 0.50, "none"),
-            (1,  0.000, 0.000,  1.800, 3.142, -0.50, 0.0,  1.45, 1.00, 0.10, 0.70, "street"),
+            (4,  0.280, 0.000,  1.100, 3.142,  0.23, 0.0,  1.05, 0.10, 0.10, 0.10, "sea"),
+            (5,  0.000, 0.000, -1.550, 0.000, -0.80, 0.0, -0.75, 1.60, 0.20, 1.15, "none"),
+            (1,  0.000, 0.000,  2.550, 3.142, -0.50, 0.0,  2.20, 1.00, 0.10, 0.70, "street"),
             (3,  1.100, 0.000, -1.200, 0.000,  1.05, 0.0, -1.25, 0.20, 0.10, 0.20, "none"),
             (12,-1.100, 0.000, -1.200, 0.000, -1.15, 0.0, -1.25, 0.20, 0.10, 0.20, "none"),
         ]
         _write_loc_file(os.path.join(loc_dir, loc_n), cff_n, "Patch_Hubernator.cff", "thall", locs)
         built.append(cff_n)
-    walls_th = [(-1.85, -0.75, 1.85, -0.75), (1.85, -0.75, 1.85, 1.95), (1.85, 1.95, -1.85, 1.95), (-1.85, 1.95, -1.85, -0.75)]
+    walls_th = [(-1.85, -0.75, 1.85, -0.75), (1.85, -0.75, 1.85, 2.75), (1.85, 2.75, -1.85, 2.75), (-1.85, 2.75, -1.85, -0.75)]
     write_cff(os.path.join(mod_dir, "Patch_Hubernator.cff"), build_walkmesh_walls(walls_th))
 
     # --- E. ЗАЛ СОВЕТА ЛОЦМАНОВ (Beltrophouse.cff — 100% НОВЫЙ ИНТЕРЬЕР ВМЕСТО КАЮТЫ БЕЛТРОПА!) ---
     tex_names = ["gr_stone_dark.tga", "gr_stone_volc.tga", "gr_wood_beam.tga", "gr_wood_dark.tga", "gr_banner_mist.tga", "gr_window_blue.tga", "gr_gold_metal.tga", "gr_carpet_royal.tga"]
     bm = bmesh.new()
-    # Восьмиугольная каменная палата в скале с круглым Картографическим Столом и факелами!
-    _build_room_shell(bm, -2.4, 2.4, -2.5, 2.2, 2.55, 0, 1, 2)
+    # Просторная восьмиугольная каменная палата (Z=[-2.6, +3.3]) — камера cam_twn всегда свободно парит внутри зала!
+    _build_room_shell(bm, -2.5, 2.5, -2.6, 3.3, 2.60, 0, 1, 2)
     for sx in (-1, 1):
-        for sz in (-1, 1):
-            add_box(bm, sx * 2.15, 1.27, sz * 2.05, 0.80, 2.55, 0.80, mat_idx=1, rot_z=math.pi / 4)
-    add_quad_sd(bm, (-0.95, 0.01, -2.1), (0.95, 0.01, -2.1), (0.95, 0.01, 1.9), (-0.95, 0.01, 1.9), 7)
-    # Большой круглый стол Совета с бронзовой астролябией!
-    add_cylinder(bm, 0.0, 0.34, -0.90, 0.92, 0.10, segs=12, mat_idx=3)
-    add_cylinder(bm, 0.0, 0.16, -0.90, 0.24, 0.32, segs=8, mat_idx=2)
-    add_cone(bm, 0.0, 0.56, -0.90, 0.18, 0.04, 0.34, segs=8, mat_idx=6)  # золотая астролябия на столе
-    # Трон-кресло Архилоцмана и знамёна Братства Туманов
-    add_box(bm, 0.0, 0.55, -1.95, 0.66, 1.05, 0.26, mat_idx=2)
-    add_quad_sd(bm, (-1.75, 0.65, -2.44), (-1.75, 2.15, -2.44), (-0.75, 2.15, -2.44), (-0.75, 0.65, -2.44), 4)
-    add_quad_sd(bm, ( 0.75, 0.65, -2.44), ( 0.75, 2.15, -2.44), ( 1.75, 2.15, -2.44), ( 1.75, 0.65, -2.44), 4)
+        add_box(bm, sx * 2.25, 1.30, -2.30, 0.72, 2.60, 0.72, mat_idx=1, rot_z=math.pi / 4)
+        add_box(bm, sx * 2.25, 1.30,  3.00, 0.72, 2.60, 0.72, mat_idx=1, rot_z=math.pi / 4)
+    add_quad_sd(bm, (-0.95, 0.01, -2.2), (0.95, 0.01, -2.2), (0.95, 0.01, 2.9), (-0.95, 0.01, 2.9), 7)
+    # Компактный круглый стол Совета с золотой астролябией и кресло Архилоцмана на ровном полу!
+    add_cylinder(bm, 0.0, 0.26, -0.78, 0.52, 0.07, segs=12, mat_idx=3)
+    add_cylinder(bm, 0.0, 0.12, -0.78, 0.16, 0.24, segs=8, mat_idx=2)
+    add_cone(bm, 0.24, 0.40, -0.78, 0.11, 0.02, 0.20, segs=8, mat_idx=6)  # золотая астролябия сбоку на столе
+    # Трон-кресло Архилоцмана чуть глубже и знамёна Братства Туманов
+    add_box(bm, 0.0, 0.52, -1.78, 0.66, 0.98, 0.20, mat_idx=2)
+    add_quad_sd(bm, (-1.85, 0.65, -2.54), (-1.85, 2.15, -2.54), (-0.82, 2.15, -2.54), (-0.82, 0.65, -2.54), 4)
+    add_quad_sd(bm, ( 0.82, 0.65, -2.54), ( 0.82, 2.15, -2.54), ( 1.85, 2.15, -2.54), ( 1.85, 0.65, -2.54), 4)
     # Арочное окно с видом на туманное море
-    add_box(bm, 0.0, 1.45, -2.44, 1.15, 1.35, 0.06, mat_idx=5)
-    add_box(bm, 0.0, 0.60, 2.14, 0.92, 1.20, 0.09, mat_idx=3)
-    lights = [((0.0, 1.85, -0.4), (0.78, 0.82, 0.95), 5.2), ((0.0, 1.30, -1.5), (0.95, 0.68, 0.42), 4.2)]
-    tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.28, 0.29, 0.33))
+    add_box(bm, 0.0, 1.45, -2.54, 1.15, 1.35, 0.06, mat_idx=5)
+    add_box(bm, 0.0, 0.60, 3.24, 0.92, 1.20, 0.09, mat_idx=3)
+    lights = [((0.0, 1.85, -0.4), (0.82, 0.86, 0.96), 5.6), ((0.0, 1.35, -1.4), (0.98, 0.72, 0.45), 4.6), ((0.0, 1.75, 1.6), (0.75, 0.72, 0.68), 4.6)]
+    tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.30, 0.31, 0.35))
     bm.free()
     texs, meshes = merge_meshes_by_texture(tris)
     write_cff(os.path.join(mod_dir, "Beltrophouse.cff"), CffModel(textures=texs, meshes=meshes, build_bsp=True))
-    walls_b = [(-1.75, -0.15, 1.75, -0.15), (1.75, -0.15, 1.75, 1.95), (1.75, 1.95, -1.75, 1.95), (-1.75, 1.95, -1.75, -0.15)]
+    walls_b = [(-1.85, -0.22, 1.85, -0.22), (1.85, -0.22, 1.85, 2.75), (1.85, 2.75, -1.85, 2.75), (-1.85, 2.75, -1.85, -0.22)]
     write_cff(os.path.join(mod_dir, "Patch_Beltrop.cff"), build_walkmesh_walls(walls_b))
     locs_b = [
-        (1,  0.000, 0.000,  1.780, 3.142, -0.50, 0.0,  1.45, 1.00, 0.10, 0.70, "street"),
-        (4,  0.000, 0.000,  0.950, 3.142, -0.05, 0.0,  0.90, 0.10, 0.10, 0.10, "sea"),
-        (5,  0.000, 0.000, -1.550, 0.000, -0.55, 0.0, -0.35, 1.10, 0.10, 0.60, "none"),
-        (3,  0.950, 0.000, -1.450, 0.000,  0.90, 0.0, -1.50, 0.15, 0.10, 0.15, "none"),
+        (1,  0.000, 0.000,  2.550, 3.142, -0.50, 0.0,  2.20, 1.00, 0.10, 0.70, "street"),
+        (4,  0.340, 0.000,  0.800, 3.142,  0.29, 0.0,  0.75, 0.10, 0.10, 0.10, "sea"),
+        (5, -0.050, 0.000, -1.280, 0.000, -0.80, 0.0, -0.25, 1.60, 0.20, 0.95, "none"),
+        (3,  1.050, 0.000, -1.250, 0.000,  1.00, 0.0, -1.30, 0.15, 0.10, 0.15, "none"),
     ]
     _write_loc_file(os.path.join(loc_dir, "beltrop.loc"), "Beltrophouse.cff", "Patch_Beltrop.cff", "beltrop", locs_b)
     built.append("Beltrophouse.cff")

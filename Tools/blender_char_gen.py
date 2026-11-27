@@ -93,17 +93,15 @@ def _make_morion_helmet_bm(cx, top_y, cz, scale=1.0):
 
 
 def _make_epaulets_and_cloak_bm(body_top_y, with_cloak=False):
-    """Аккуратные золотые 3D-эполеты на плечах (без громоздкого цилиндра на шее!) + опциональный плащ за спиной."""
+    """Аккуратные золотые 3D-эполеты плотно на плечах + опциональный плащ за спиной."""
     bm = bmesh.new()
-    # Левый и правый обтекаемые погоны-эполеты (сидят точно по линии плеч X = +-0.092, Y = body_top_y - 0.05)
-    ey = body_top_y - 0.052
+    ey = body_top_y - 0.064
     for sx in (-1, 1):
-        add_box(bm, sx * 0.088, ey, -0.004, 0.044, 0.012, 0.036, mat_idx=1, rot_z=math.radians(-sx * 8))
-        add_cylinder(bm, sx * 0.110, ey - 0.004, -0.004, 0.018, 0.014, segs=8, mat_idx=1)  # круглая кисть эполета
+        add_box(bm, sx * 0.074, ey, -0.004, 0.036, 0.010, 0.032, mat_idx=1, rot_z=math.radians(-sx * 8))
+        add_cylinder(bm, sx * 0.092, ey - 0.004, -0.004, 0.015, 0.012, segs=8, mat_idx=1)
     if with_cloak:
-        # Короткий корсарский плащ-пелерина за спиной (+Z = спина!)
         add_box(bm, 0.0, ey - 0.12, 0.055, 0.175, 0.24, 0.018, mat_idx=0)
-        add_box(bm, 0.0, ey - 0.004, 0.032, 0.165, 0.018, 0.045, mat_idx=1)  # золотая цепь-застёжка
+        add_box(bm, 0.0, ey - 0.004, 0.032, 0.165, 0.018, 0.045, mat_idx=1)
     return bm
 
 
@@ -161,11 +159,11 @@ def upgrade_character_3d(
         2: (0.56, 0.94, 0.60, 0.94),  # перо/плюмаж
     }
 
-    # Вычисляем точный мировой bbox головы в кадре 0!
+    # Вычисляем точный мировой bbox головы в кадре 0 (посадка шляпы плотно на макушку!)
     hx0, hx1, hy0, hy1, hz0, hz1 = _world_bbox_of_mesh(model.meshes[head_idx])
     hcx = (hx0 + hx1) * 0.5
     hcz = (hz0 + hz1) * 0.5 - 0.004
-    top_y = hy1 - 0.008
+    top_y = hy1 - 0.025
 
     if hat_style == "morion":
         bm_hat = _make_morion_helmet_bm(hcx, top_y, hcz, scale=1.02)
@@ -173,6 +171,13 @@ def upgrade_character_3d(
         bm_hat = _make_tricorne_bm(hcx, top_y, hcz, scale=1.05, plume_side=-1, broad_brim=True)
     else:
         bm_hat = _make_tricorne_bm(hcx, top_y, hcz, scale=1.02, plume_side=-1, broad_brim=False)
+
+    # Для Архилоцмана Корвина Вейла (Beltrop.cff) добавляем настоящую 3D-повязку на один глаз прямо на голову!
+    if cff_name.lower() == "beltrop.cff":
+        eye_y = hy0 + (hy1 - hy0) * 0.55
+        eye_z = hz0 - 0.004  # лицевая сторона (-Z)
+        add_box(bm_hat, hcx - 0.015, eye_y, eye_z, 0.022, 0.016, 0.007, mat_idx=0)
+        add_box(bm_hat, hcx, eye_y + 0.014, hcz, 0.072, 0.005, 0.076, mat_idx=0, rot_z=math.radians(16))
 
     head_mesh = model.meshes[head_idx]
     hat_m = _bmesh_to_bone_mesh(bm_hat, head_mesh.anim_frames[0], tex_idx, "Hat3", uv_regions)
