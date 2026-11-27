@@ -1,0 +1,10 @@
+# Исключаем проприетарные бинарники и сборку оригинальной игры
+Game/
+Evidence/*/Game/
+**/trace.log
+**/*.sav
+**/*.bak
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
