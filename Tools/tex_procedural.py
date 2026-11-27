@@ -287,6 +287,17 @@ def generate_core_texture_pack(tex_dir: str) -> list[str]:
         "gr_rock.tf": make_stone_wall(256, (94, 88, 82), (62, 58, 54), 73),
         "gr_water_fnt.tf": make_stained_window(128, (86, 168, 196), (52, 118, 146)),
         "gr_gold_metal.tf": make_marble_checker(128, (226, 186, 76), (186, 144, 48), 2, 81),
+        "gr_sea_port.tf": make_grass_terrain(256, (34, 92, 116), 82),
+        "gr_foliage.tf": make_grass_terrain(128, (46, 98, 42), 83),
+        "gr_iron_dark.tf": make_stone_wall(128, (54, 56, 62), (32, 34, 38), 84),
+        "gr_tent_gold.tf": make_marble_checker(128, (218, 196, 146), (166, 48, 42), 4, 85),
+        "gr_tent_blue.tf": make_marble_checker(128, (226, 224, 212), (38, 72, 128), 4, 86),
+        "gr_carpet_royal.tf": make_banner_tex(256, (118, 28, 34), (222, 178, 74), "compass"),
+        "gr_ruins_char.tf": make_stone_wall(256, (66, 60, 56), (28, 24, 22), 87),
+        "gr_cave_rock.tf": make_stone_wall(256, (76, 84, 92), (34, 40, 48), 88),
+        "gr_cave_glow.tf": make_stained_window(128, (96, 216, 212), (34, 92, 98)),
+        "gr_brick_warm.tf": make_stone_wall(256, (148, 86, 64), (82, 68, 56), 89),
+        "gr_volcano_lava.tf": make_grass_terrain(128, (186, 68, 28), 90),
     }
     written = []
     for fname, im in specs.items():
