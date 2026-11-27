@@ -431,9 +431,9 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
     base_dir = argv[0] if len(argv) > 0 else r"C:\Users\vlado\Desktop\Корсары\Game"
     target_dir = argv[1] if len(argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game"
-    print("=== BUILDING 6 100%-SCRATCH 3D SHIPS & 4 FACTION 3D FORTS IN BLENDER 4.5.9 ===")
-    from blender_ships_scratch import build_all_scratch_ships
-    build_all_scratch_ships(target_dir)
+    print("=== BUILDING 6 AAA 3D SHIPS (POLY HAVEN CC0) & 4 FACTION 3D FORTS IN BLENDER 4.5.9 ===")
+    from blender_ships_aaa import build_all_aaa_ships
+    build_all_aaa_ships(target_dir)
     build_all_forts_3d(target_dir)
     print("=== 3D SHIPS & FORTS DONE! ===")
 

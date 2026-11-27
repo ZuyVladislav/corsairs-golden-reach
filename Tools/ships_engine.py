@@ -132,12 +132,12 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         art_file="gr_frigate.jpg",
         name_cat="1",
         ship_class=2,
-        en_type="Beacon League Galleass",
-        ru_name="Галеас Лиги Маяков",
+        en_type="Beacon League Frigate",
+        ru_name="Фрегат Лиги Маяков",
         ru_desc=(
-            "Античный бело-лазурный военный галеас Лиги Маяков с высоким полубаком, "
-            "серебряным грифоном на носу, круглой колоннадой и башней-маяком с огнем "
-            "на корме. Сочетает тяжелую батарею фрегата с отличной мореходностью."
+            "Парадный линейный фрегат Лиги Маяков с королевским лазурно-серебряным "
+            "корпусом, высоким резным ютом и усиленной батареей. Сочетает тяжелый залп "
+            "фрегата второго класса с отличной мореходностью в штормовых проливах."
         ),
         capacity=2400, maxcrew=360, mincrew=70, length=46,
         speedrate="12.2", turnrate=36, hitpoint=9600, draft="14,17", damagemin=3200,
@@ -158,9 +158,9 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         en_type="Armada Ironclad Dreadnought",
         ru_name="Броненосный Дредноут",
         ru_desc=(
-            "Тяжелая стальная крепость Железной Армады с наклонным клёпаным бронеказематом, "
-            "гигантским носовым тараном и кормовой цитаделью с двумя башнями-барбетами. "
-            "Неспешен на поворотах, но выдерживает чудовищный огонь фортов и эскадр."
+            "Тяжелый стальной броненосец Железной Армады с клепаной броневой обшивкой, "
+            "наклонным казематом и интегрированным таранным форштевнем. Неспешен на "
+            "поворотах, но выдерживает чудовищный огонь фортов и эскадр."
         ),
         capacity=3800, maxcrew=480, mincrew=95, length=38,
         speedrate="8.2", turnrate=22, hitpoint=16800, draft="14,18", damagemin=4800,
@@ -630,6 +630,8 @@ def build_all(base_game_dir: str, target_game_dir: str) -> dict[str, dict[str, s
     base = Path(base_game_dir).resolve()
     target = Path(target_game_dir).resolve()
     remaps = build_new_ship_textures_and_cards(base, target)
+    from ships_aaa_textures import build_all_aaa_ship_textures
+    build_all_aaa_ship_textures(target)
     patch_ships_idf(base, target)
     patch_shipyards_sht(target)
     return remaps
