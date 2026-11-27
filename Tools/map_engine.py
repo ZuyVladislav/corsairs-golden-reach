@@ -632,6 +632,6 @@ if __name__ == "__main__":
     elif "--2400" in sys.argv:
         mw, mh = 2400, 1800
     else:
-        mw, mh = 1440, 1080
+        mw, mh = 1200, 900
     res = build_full_map_system(base, target, map_w=mw, map_h=mh)
     print("MAP SYSTEM BUILT:", res)

@@ -179,7 +179,7 @@ def rebuild_map_animated_flags_and_rect(base_game_dir: str, target_game_dir: str
             out_tga = encode_tga_16(Image.fromarray(carr, "RGBA"))
             open(os.path.join(tgt_fdir, f"gerb{slot}-{frame}.tga"), "wb").write(out_tga)
 
-    # Расширяем map_rect в INI/map.ini (500 -> 596), чтобы на 16:9 ушла чёрная полоса справа в окне карты!
+    # На нативном крупном UI (800x600) ставим полную ширину рамки map-fon.tga (596x484) без чёрной полосы справа!
     map_ini = os.path.join(target_game_dir, "RESOURCE", "INI", "map.ini")
     if os.path.exists(map_ini):
         txt = open(map_ini, "rb").read().decode("cp1251", "replace")
@@ -222,8 +222,9 @@ def build_ui_screens(target_game_dir: str, menu_art_path: str | None, ui_bg_path
     md = ImageDraw.Draw(menu_rgba)
     f_big = _load_serif(66, bold=True)
     f_sub = _load_serif(28, bold=True)
-    # Красивый рельефный заголовок «КОРСАРЫ» и подзаголовок «ЗОЛОТОЙ ПРЕДЕЛ»
-    title = "КОРСАРЫ"
+    f_hint = _load_serif(18, bold=True)
+    # Красивый рельефный заголовок «КОРСАРЫ II» и подзаголовок «ЗОЛОТОЙ ПРЕДЕЛ»
+    title = "КОРСАРЫ II"
     subtitle = "ЗОЛОТОЙ ПРЕДЕЛ"
     for ox, oy in ((-3, 3), (3, 3), (0, 4), (-2, -2), (2, -2)):
         md.text((512 + ox, 54 + oy), title, font=f_big, fill=(18, 12, 6, 235), anchor="mm")
@@ -234,6 +235,15 @@ def build_ui_screens(target_game_dir: str, menu_art_path: str | None, ui_bg_path
     for ox, oy in ((-2, 2), (2, 2), (0, 2)):
         md.text((512 + ox, 122 + oy), subtitle, font=f_sub, fill=(16, 12, 8, 240), anchor="mm")
     md.text((512, 122), subtitle, font=f_sub, fill=(232, 224, 196, 255), anchor="mm")
+
+    # Чёткая и полезная подсказка управления внизу экрана (не накладывается на кнопки и края 800x600!)
+    f_hint = _load_serif(15, bold=True)
+    bar = Image.new("RGBA", (1024, 768), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(bar)
+    bd.rectangle([24, 728, 1000, 758], fill=(10, 14, 22, 205), outline=(196, 152, 68, 210), width=1)
+    hint_txt = "WASD: ход/паруса  |  Shift: бег  |  E / Пробел: вход и диалог  |  В море: Enter - КАРТА / Порт  |  F1: Журнал"
+    bd.text((512, 743), hint_txt, font=f_hint, fill=(244, 228, 182, 255), anchor="mm")
+    menu_rgba = Image.alpha_composite(menu_rgba, bar)
 
     menu_tga = encode_tga_16(menu_rgba.convert("RGB"))
     for fn in ("menu-fon-russian.tga", "menu-fon.tga"):

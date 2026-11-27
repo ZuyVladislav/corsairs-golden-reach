@@ -108,19 +108,32 @@ STYLE_PALETTE = {
 # ==============================================================================
 
 def add_tree(bm, x, z, h=2.4, mat_trunk=5, mat_leaf=10, style="palm"):
-    """Добавляет объёмную 3D-пальму или кипарис."""
+    """Добавляет органическую 3D-пальму (изогнутый ствол + 8 дугообразных ветвей) или пышный кипарис."""
     if style == "cypress":
-        add_cylinder(bm, x, h * 0.22, z, 0.14, h * 0.44, segs=6, mat_idx=mat_trunk)
-        add_cone(bm, x, h * 0.68, z, 0.52, 0.06, h * 0.72, segs=7, mat_idx=mat_leaf)
+        add_cylinder(bm, x, h * 0.20, z, 0.12, h * 0.40, segs=8, mat_idx=mat_trunk)
+        add_cone(bm, x, h * 0.50, z, 0.54, 0.34, h * 0.36, segs=10, mat_idx=mat_leaf)
+        add_cone(bm, x, h * 0.78, z, 0.38, 0.05, h * 0.56, segs=10, mat_idx=mat_leaf)
     else:
-        add_cylinder(bm, x, h * 0.42, z, 0.12, h * 0.84, segs=6, mat_idx=mat_trunk)
-        # Крона из 5 расходящихся веток-листьев
-        for k in range(5):
-            ang = k * 2 * math.pi / 5.0
-            lx = x + math.cos(ang) * 0.55
-            lz = z + math.sin(ang) * 0.55
-            add_box(bm, lx, h * 0.86, lz, 0.95, 0.14, 0.38, mat_idx=mat_leaf, rot_z=ang)
-        add_cone(bm, x, h * 0.94, z, 0.55, 0.10, 0.32, segs=6, mat_idx=mat_leaf)
+        # Плавно изогнутый 4-сегментный ствол пальмы с сужением
+        segs_n = 4
+        dx_step = 0.09 if x >= 0 else -0.09
+        cx_t, cz_t = x, z
+        seg_h = (h * 0.86) / segs_n
+        for si in range(segs_n):
+            r_bot = 0.13 - si * 0.018
+            cy = (si + 0.5) * seg_h
+            add_cone(bm, cx_t, cy, cz_t, r_bot, r_bot * 0.84, seg_h + 0.04, segs=8, mat_idx=mat_trunk)
+            cx_t += dx_step * (0.4 + si * 0.35)
+        # 8 изящных ниспадающих пальмовых ветвей в 2 яруса
+        top_y = h * 0.86
+        for k in range(8):
+            ang = k * math.pi / 4.0
+            ca, sa = math.cos(ang), math.sin(ang)
+            # Внутреннее звено (поднятое)
+            add_box(bm, cx_t + ca * 0.36, top_y + 0.14, cz_t + sa * 0.36, 0.68, 0.06, 0.24, mat_idx=mat_leaf, rot_z=ang)
+            # Внешнее поникающее звено
+            add_box(bm, cx_t + ca * 0.82, top_y - 0.04, cz_t + sa * 0.82, 0.62, 0.05, 0.20, mat_idx=mat_leaf, rot_z=ang)
+        add_cone(bm, cx_t, top_y + 0.22, cz_t, 0.36, 0.06, 0.24, segs=8, mat_idx=mat_leaf)
 
 
 def add_cannon_prop(bm, x, y, z, rot_z=0.0, mat_wood=4, mat_iron=11):
@@ -188,58 +201,63 @@ def add_detailed_building(
     """Детализированное колониальное здание: цоколь, фасад, 3D-карниз, балкон, дверь с козырьком, крыша с трубой."""
     c, s = math.cos(rot_z), math.sin(rot_z)
     # 1. Каменный цоколь
-    add_box(bm, cx, 0.25, cz, w + 0.18, 0.50, d + 0.18, mat_idx=mat_stone, uv_scale=0.6, rot_z=rot_z)
-    # 2. Основной корпус
+    add_box(bm, cx, 0.24, cz, w + 0.16, 0.48, d + 0.16, mat_idx=mat_stone, uv_scale=0.38, rot_z=rot_z)
+    # 2. Основной корпус (оптимальный uv_scale=0.25 под 512px арочные окна и лепнину!)
     eff_h = h * (0.62 if ruined else 1.0)
-    add_box(bm, cx, eff_h * 0.5, cz, w, eff_h, d, mat_idx=mat_facade, uv_scale=0.45, rot_z=rot_z)
-    # 3. Угловые каменные пилястры (объёмный рельеф фасада!)
+    add_box(bm, cx, eff_h * 0.5, cz, w, eff_h, d, mat_idx=mat_facade, uv_scale=0.26, rot_z=rot_z)
+    # 3. Угловые скруглённые каменные пилястры
     for sx in (-1, 1):
         for sz in (-1, 1):
             px = cx + (sx * w * 0.5) * c - (sz * d * 0.5) * s
             pz = cz + (sx * w * 0.5) * s + (sz * d * 0.5) * c
-            add_box(bm, px, eff_h * 0.5, pz, 0.24, eff_h + 0.06, 0.24, mat_idx=mat_stone, uv_scale=0.6, rot_z=rot_z)
-    # 4. Межэтажный карниз и верхний карниз
+            add_cylinder(bm, px, eff_h * 0.5, pz, 0.15, eff_h + 0.04, segs=8, mat_idx=mat_stone, uv_scale=0.35)
+    # 4. Межэтажный и верхний карниз
     if eff_h > 1.8:
-        add_box(bm, cx, eff_h * 0.52, cz, w + 0.20, 0.10, d + 0.20, mat_idx=mat_beam, uv_scale=0.7, rot_z=rot_z)
-    add_box(bm, cx, eff_h + 0.06, cz, w + 0.30, 0.14, d + 0.30, mat_idx=mat_beam, uv_scale=0.7, rot_z=rot_z)
+        add_box(bm, cx, eff_h * 0.52, cz, w + 0.18, 0.08, d + 0.18, mat_idx=mat_stone, uv_scale=0.4, rot_z=rot_z)
+    add_box(bm, cx, eff_h + 0.06, cz, w + 0.34, 0.13, d + 0.34, mat_idx=mat_beam, uv_scale=0.45, rot_z=rot_z)
 
-    # 5. Крыша + дымовая труба (если не разрушено)
+    # 5. Крыша с объёмной средиземноморской черепицей + дымовая труба
     if not ruined:
-        add_cone(bm, cx, eff_h + 0.12 + roof_h * 0.5, cz, max(w, d) * 0.72, 0.18, roof_h, segs=4, mat_idx=mat_roof, uv_scale=0.75)
-        add_box(bm, cx + 0.35 * w * c, eff_h + roof_h * 0.72, cz + 0.35 * w * s, 0.38, 0.85, 0.38, mat_idx=mat_stone, uv_scale=0.8)
+        add_cone(bm, cx, eff_h + 0.12 + roof_h * 0.5, cz, max(w, d) * 0.74, 0.16, roof_h, segs=4, mat_idx=mat_roof, uv_scale=0.48)
+        add_box(bm, cx + 0.32 * w * c, eff_h + roof_h * 0.72, cz + 0.32 * w * s, 0.36, 0.85, 0.36, mat_idx=mat_stone, uv_scale=0.45)
         if with_dome:
-            add_cylinder(bm, cx, eff_h + roof_h + 0.35, cz, 0.92, 0.72, segs=12, mat_idx=mat_stone)
-            add_cone(bm, cx, eff_h + roof_h + 1.15, cz, 0.96, 0.08, 0.95, segs=12, mat_idx=mat_gold)
+            add_cylinder(bm, cx, eff_h + roof_h + 0.35, cz, 0.92, 0.72, segs=16, mat_idx=mat_stone, uv_scale=0.4)
+            add_cone(bm, cx, eff_h + roof_h + 1.15, cz, 0.96, 0.06, 0.95, segs=16, mat_idx=mat_gold)
 
     # Определяем лицевую сторону (смотрит на центр площади)
     ang = math.atan2(-cz, -cx) if face_center else rot_z
-    # Выбираем приближенную грань к центру
     nx, nz = math.cos(ang), math.sin(ang)
-    # Расстояние до лицевой стены
     front_dist = (abs(nx) * w + abs(nz) * d) * 0.50
 
-    # 6. Объёмная дверь с козырьком
+    # 6. Резная дверь с козырьком
     dx = cx + nx * (front_dist + 0.05)
     dz = cz + nz * (front_dist + 0.05)
     door_rot = ang + math.pi / 2
-    add_box(bm, dx, 0.56, dz, 0.86, 1.12, 0.14, mat_idx=mat_wood, uv_scale=0.8, rot_z=door_rot)
-    add_box(bm, dx + nx * 0.16, 1.18, dz + nz * 0.16, 1.16, 0.12, 0.44, mat_idx=mat_beam, rot_z=door_rot)
+    add_box(bm, dx, 0.56, dz, 0.84, 1.12, 0.12, mat_idx=mat_wood, uv_scale=0.55, rot_z=door_rot)
+    add_box(bm, dx + nx * 0.14, 1.16, dz + nz * 0.14, 1.12, 0.10, 0.36, mat_idx=mat_beam, rot_z=door_rot)
 
-    # 7. Навесной 3D-балкон на 2-м этаже (изящные пропорции)
+    # 7. Изящный 3D-балкон с балюстрадой и резными столбиками на 2-м этаже
     if with_balcony and not ruined and eff_h >= 2.2:
-        bx = cx + nx * (front_dist + 0.24)
-        bz = cz + nz * (front_dist + 0.24)
-        bw = min(w, d) * 0.54
-        add_box(bm, bx, eff_h * 0.55, bz, bw, 0.09, 0.42, mat_idx=mat_wood, rot_z=door_rot)
-        add_box(bm, bx + nx * 0.19, eff_h * 0.55 + 0.32, bz + nz * 0.19, bw, 0.06, 0.06, mat_idx=mat_beam, rot_z=door_rot)
+        bx = cx + nx * (front_dist + 0.22)
+        bz = cz + nz * (front_dist + 0.22)
+        bw = min(w, d) * 0.48
+        by = eff_h * 0.54
+        add_box(bm, bx, by, bz, bw, 0.08, 0.38, mat_idx=mat_stone, uv_scale=0.5, rot_z=door_rot)
+        add_box(bm, bx + nx * 0.16, by + 0.30, bz + nz * 0.16, bw, 0.05, 0.05, mat_idx=mat_beam, rot_z=door_rot)
+        for frac in (-0.42, -0.14, 0.14, 0.42):
+            sx_b = bx + nx * 0.16 - nz * (bw * frac)
+            sz_b = bz + nz * 0.16 + nx * (bw * frac)
+            add_cylinder(bm, sx_b, by + 0.16, sz_b, 0.025, 0.28, segs=6, mat_idx=mat_stone)
 
-    # 8. Портик с колоннами (для Резиденций / Бирж)
+    # 8. Парадный портик с 14-гранными колоннами, базами и капителями (для Резиденций / Бирж)
     if with_portico:
-        for side in (-1.2, -0.45, 0.45, 1.2):
+        for side in (-1.25, -0.45, 0.45, 1.25):
             px = cx + nx * (front_dist + 0.72) - nz * side
             pz = cz + nz * (front_dist + 0.72) + nx * side
-            add_cylinder(bm, px, eff_h * 0.38, pz, 0.15, eff_h * 0.76, segs=8, mat_idx=mat_stone)
-        add_box(bm, cx + nx * (front_dist + 0.72), eff_h * 0.78, cz + nz * (front_dist + 0.72), 3.1, 0.22, 0.55, mat_idx=mat_stone, rot_z=door_rot)
+            add_cylinder(bm, px, 0.10, pz, 0.20, 0.20, segs=12, mat_idx=mat_stone)
+            add_cylinder(bm, px, eff_h * 0.39, pz, 0.13, eff_h * 0.74, segs=14, mat_idx=mat_stone, uv_scale=0.35)
+            add_cylinder(bm, px, eff_h * 0.74, pz, 0.19, 0.14, segs=12, mat_idx=mat_stone)
+        add_box(bm, cx + nx * (front_dist + 0.72), eff_h * 0.80, cz + nz * (front_dist + 0.72), 3.15, 0.20, 0.52, mat_idx=mat_stone, uv_scale=0.4, rot_z=door_rot)
 
     # 9. Вертикальный штандарт фракции на фасаде
     if with_banner and not ruined:
@@ -276,8 +294,8 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     bm = bmesh.new()
     layout = isl.layout_variant % 6
 
-    # 1. Покрытие главной площади и набережной + окружающая земля + 360° морская гладь на юге!
-    add_quad_sd(bm, (-11.0, 0.0, -11.0), (11.0, 0.0, -11.0), (11.0, 0.0, 8.2), (-11.0, 0.0, 8.2), 0, [(0, 0), (16, 0), (16, 14), (0, 14)])
+    # 1. Покрытие главной площади (крупный естественный тайл 512px булыжника 8x7) + склоны + морская бухта
+    add_quad_sd(bm, (-11.0, 0.0, -11.0), (11.0, 0.0, -11.0), (11.0, 0.0, 8.2), (-11.0, 0.0, 8.2), 0, [(0, 0), (8, 0), (8, 7), (0, 7)])
     # Зелёные склоны и скалы с запада, севера и востока (чтобы за домами был рельеф, а не пустота!)
     add_quad_sd(bm, (-36.0, -0.06, -36.0), (36.0, -0.06, -36.0), (36.0, -0.06, 8.5), (-36.0, -0.06, 8.5), 8, [(0, 0), (14, 0), (14, 14), (0, 14)])
     # Морская гладь гавани с юга (Z in [8.0..48.0], чуть ниже набережной Y = -0.35!)
@@ -304,13 +322,13 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     cz_fnt = -1.75
     center_obs_r = 1.72
     if layout in (0, 2):
-        # Восьмигранный мраморный ФОНТАН с бирюзовой водой и золотым шпилем
-        add_cylinder(bm, 0.0, 0.17, cz_fnt, 1.54, 0.34, segs=12, mat_idx=1, uv_scale=0.8)
-        add_cylinder(bm, 0.0, 0.32, cz_fnt, 1.38, 0.05, segs=12, mat_idx=7)
-        add_cylinder(bm, 0.0, 0.74, cz_fnt, 0.32, 0.94, segs=10, mat_idx=1)
-        add_cone(bm, 0.0, 1.24, cz_fnt, 0.66, 0.18, 0.24, segs=10, mat_idx=1)
-        add_cylinder(bm, 0.0, 1.36, cz_fnt, 0.56, 0.05, segs=10, mat_idx=7)
-        add_cone(bm, 0.0, 1.62, cz_fnt, 0.16, 0.02, 0.46, segs=8, mat_idx=9)
+        # Гладкий 16-гранный мраморный ФОНТАН с двойной чашей, бирюзовой водой и золотым навершием
+        add_cylinder(bm, 0.0, 0.16, cz_fnt, 1.56, 0.32, segs=16, mat_idx=1, uv_scale=0.45)
+        add_cylinder(bm, 0.0, 0.32, cz_fnt, 1.38, 0.04, segs=16, mat_idx=7)
+        add_cone(bm, 0.0, 0.72, cz_fnt, 0.38, 0.22, 0.92, segs=14, mat_idx=1, uv_scale=0.5)
+        add_cone(bm, 0.0, 1.24, cz_fnt, 0.72, 0.18, 0.22, segs=16, mat_idx=1)
+        add_cylinder(bm, 0.0, 1.36, cz_fnt, 0.60, 0.04, segs=16, mat_idx=7)
+        add_cone(bm, 0.0, 1.62, cz_fnt, 0.14, 0.02, 0.44, segs=12, mat_idx=9)
     elif layout in (1, 4):
         # Памятник-ОБЕЛИСК мореходам / компас-арка
         add_box(bm, 0.0, 0.22, cz_fnt, 2.1, 0.44, 2.1, mat_idx=1, uv_scale=0.7)
@@ -388,8 +406,10 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
         add_market_stall(bm,  4.6, 5.2, rot_z=-0.4, mat_wood=4, mat_beam=5, mat_tent=12)
 
     for lx, lz in [(-3.3, -3.3), (3.3, -3.3), (-3.3, 3.3), (3.3, 3.3)]:
-        add_cylinder(bm, lx, 0.98, lz, 0.09, 1.96, segs=6, mat_idx=11)
-        add_box(bm, lx, 2.02, lz, 0.26, 0.30, 0.26, mat_idx=9)
+        add_cylinder(bm, lx, 0.12, lz, 0.14, 0.24, segs=8, mat_idx=1)
+        add_cylinder(bm, lx, 1.05, lz, 0.055, 1.75, segs=8, mat_idx=11)
+        add_cone(bm, lx, 2.02, lz, 0.12, 0.18, 0.26, segs=8, mat_idx=9)
+        add_cone(bm, lx, 2.22, lz, 0.20, 0.02, 0.16, segs=8, mat_idx=11)
 
     lights = [
         ((-3.3, 2.1, -3.3), (0.48, 0.38, 0.22), 5.2),
@@ -438,9 +458,9 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     suf = suf_map.get(isl.nation, "eng")
     th_loc = "townhall_eng" if isl.nation == 0 else ("townhall_fra" if isl.nation == 2 else ("townhall_spa" if isl.nation == 3 else "beltrop"))
 
-    # Локаторы .loc (все строго ВНУТРИ проходимой зоны и снаружи от центрального фонтана!)
+    # Локаторы .loc (выход в море начинается сразу за южной аркой ворот z=7.4..12.2!)
     locs = [
-        (1,  0.000, 0.000, 11.400, 3.142, -1.00, 0.0, 10.60, 2.00, 0.15, 1.60, "sea"),
+        (1,  0.000, 0.000,  9.600, 3.142, -1.35, 0.0,  7.40, 2.70, 0.20, 4.80, "sea"),
         (4,  0.000, 0.000,  5.400, 3.142, -0.05, 0.0,  5.35, 0.10, 0.10, 0.10, "sea"),
         (1, -4.700, 0.000, -2.600, 1.571, -5.05, 0.0, -3.20, 0.80, 0.15, 1.20, "tavern"),
         (4, -3.900, 0.000, -2.600, 1.571, -3.95, 0.0, -2.65, 0.10, 0.10, 0.10, "tavern"),

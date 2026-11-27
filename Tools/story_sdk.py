@@ -651,7 +651,7 @@ class GoldenReachStoryBuilder:
         txt = iface_src.read_bytes().decode(CP, "replace")
 
         replacements = [
-            (r"(?m)^SeaDogsVersion\s*=.*$", "SeaDogsVersion\t\t= Корсары: Золотой Предел (v1.0)"),
+            (r"(?m)^SeaDogsVersion\s*=.*$", "SeaDogsVersion\t\t=  "),
             (r"(?m)^MenuTitle\s*=.*$", "MenuTitle\t\t=  "),
             (r"(?m)^mapEnglish1\s*=.*$", "mapEnglish1\t\t= Синдикат"),
             (r"(?m)^mapPirates1\s*=.*$", "mapPirates1\t\t= Братство"),

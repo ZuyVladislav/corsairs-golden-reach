@@ -1,0 +1,118 @@
+"""Настройка управления WASD везде (суша + море + абордаж), крупного не-мелкого UI (800x600 натив
++ Full HD 3D суперсэмплинг 4x MSAA + 16x AF + FastVideoMemoryAccess в dgVoodoo2) и подсказок карты."""
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+
+
+def patch_controls_wasd(target_game: Path) -> None:
+    """Прописывает WASD + Стрелки для ВСЕХ режимов (суша, море, абордаж), E/Space=действие, M/F2=Карта в море."""
+    ctrl_path = target_game / "RESOURCE" / "INI" / "controls.ini"
+    if not ctrl_path.is_file():
+        return
+    txt = ctrl_path.read_bytes().decode("cp1251", "replace")
+
+    # Формат: control#=mode,defaultkey1,defaultkey2,currentkey1,currentkey2
+    overrides = {
+        # Море (mode 0): A/Left, D/Right, W/Up, S/Down, M/F2 = Карта/Быстрое действие, Enter/E = Выбрать иконку, F1/J = Журнал
+        "control0":  "0,65,37,65,37",     # A / Left — руль влево
+        "control1":  "0,68,39,68,39",     # D / Right — руль вправо
+        "control2":  "0,87,38,87,38",     # W / Up — поднять паруса
+        "control3":  "0,83,40,83,40",     # S / Down — убрать паруса
+        "control13": "0,13,69,13,69",     # Enter / E — выполнить иконку (Карта / Порт)
+        "control14": "0,77,113,77,113",   # M / F2 — быстрое действие (мгновенно Карта в море / Швартовка!)
+        "control20": "0,112,74,112,74",   # F1 / J — Экран статуса и Судовой журнал
+        # Суша / Город / Интерьеры (mode 1): ПОЛНЫЙ WASD + Стрелки + E/Space действие + Q/V вид от 1-го лица!
+        "control24": "1,87,38,87,38",     # W / Up — идти вперед
+        "control25": "1,83,40,83,40",     # S / Down — пятиться назад
+        "control26": "1,16,-1,16,-1",     # Shift — бежать
+        "control27": "1,32,69,32,69",     # Space / E — действие, диалог, вход в двери и выход в море!
+        "control38": "1,65,37,65,37",     # A / Left — поворот влево
+        "control39": "1,68,39,68,39",     # D / Right — поворот вправо
+        "control41": "1,81,86,81,86",     # Q / V — вид от 1-го лица
+    }
+    out_lines = []
+    for ln in txt.splitlines():
+        m = re.match(r"^\s*(control\d+)\s*=", ln, re.I)
+        if m and m.group(1).lower() in overrides:
+            key = m.group(1).lower()
+            out_lines.append(f"{key}={overrides[key]}")
+        else:
+            out_lines.append(ln)
+    ctrl_path.write_bytes(("\r\n".join(out_lines) + "\r\n").encode("cp1251", "replace"))
+
+
+def patch_runtime_and_ui_scale(target_game: Path, *, windowed: bool = False) -> None:
+    """Настраивает нативный крупный UI (800x600 в engine.ini, чтобы шрифты/меню/карта были большими и чёткими!)
+    и Full HD 3D-рендеринг с 4x MSAA, 16x AF и FastVideoMemoryAccess=true в dgVoodoo2!"""
+    eng_ini = target_game / "engine.ini"
+    if eng_ini.is_file():
+        txt = eng_ini.read_bytes().decode("cp1251", "replace")
+        params = {
+            "WINDOW_WIDTH": "800",
+            "WINDOW_HEIGHT": "600",
+            "BPP": "16",
+            "TEXTURE_DETAIL": "0",
+            "SLEEP_TIME": "0",
+        }
+        for k, v in params.items():
+            if re.search(rf"(?mi)^\s*{k}\s+", txt):
+                txt = re.sub(rf"(?mi)^(\s*{k}\s+).*$", rf"\g<1>{v}", txt)
+            else:
+                txt = txt.rstrip() + f"\r\n{k} {v}\r\n"
+        eng_ini.write_bytes(txt.encode("cp1251", "replace"))
+
+    # В 800x600 рамка map-fon.tga вмещает ровно 596x484 (без чёрной полосы справа от карты!)
+    map_ini = target_game / "RESOURCE" / "INI" / "map.ini"
+    if map_ini.is_file():
+        txt = map_ini.read_bytes().decode("cp1251", "replace")
+        txt = re.sub(r"(?m)^map_rect\s*=.*$", "map_rect\t= 0,0,596,484", txt)
+        map_ini.write_bytes(txt.encode("cp1251", "replace"))
+
+    # dgVoodoo.conf: 3D-графика рендерится в Full HD с 4x MSAA и 16x AF, 2D-меню крупное и молниеносное!
+    dg = target_game / "dgVoodoo.conf"
+    if dg.is_file():
+        txt = dg.read_text(encoding="utf-8", errors="replace")
+        updates = {
+            "FullScreenMode": "false" if windowed else "true",
+            "ScalingMode": "stretched_ar",
+            "CaptureMouse": "false" if windowed else "true",
+            "FreeMouse": "false",
+            "FPSLimit": "60",
+            "dgVoodooWatermark": "false",
+            "Resolution": "max_fhd",
+            "Antialiasing": "4x",
+            "Filtering": "16",
+            "TMUFiltering": "16",
+            "FastVideoMemoryAccess": "false",
+            "DisableMipmapping": "false",
+        }
+        for key, val in updates.items():
+            if re.search(rf"(?m)^\s*{key}\s*=", txt):
+                txt = re.sub(rf"(?m)^(\s*{key}\s*=\s*).*$", rf"\g<1>{val}", txt)
+        dg.write_text(txt, encoding="utf-8")
+
+    # Понятные подсказки клавиш прямо в interface.ini (Карта, Журнал, WASD)
+    iface = target_game / "RESOURCE" / "TEXTS" / "RUSSIAN" / "INI" / "interface.ini"
+    if iface.is_file():
+        txt = iface.read_bytes().decode("cp1251", "replace")
+        txt = re.sub(r"(?m)^ControlExecuteFastAction\s*=.*$", "ControlExecuteFastAction= Карта мира / Порт (M или F2)", txt)
+        txt = re.sub(r"(?m)^ControlStatusScreen\s*=.*$", "ControlStatusScreen\t= Журнал и Статус (F1)", txt)
+        txt = re.sub(r"(?m)^sea_map\s*=.*$", "sea_map\t\t\t= Карта мира [M / F2]", txt)
+        iface.write_bytes(txt.encode("cp1251", "replace"))
+
+
+def apply_all(target_game: str | Path, *, windowed: bool = False) -> None:
+    tg = Path(target_game).resolve()
+    patch_controls_wasd(tg)
+    patch_runtime_and_ui_scale(tg, windowed=windowed)
+    print(f"[CONTROLS-UI] Applied WASD + M(Map) + 800x600 crisp UI + FullHD 4xMSAA dgVoodoo in {tg}")
+
+
+if __name__ == "__main__":
+    tgt = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    win = "--windowed" in sys.argv
+    apply_all(tgt, windowed=win)

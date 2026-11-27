@@ -79,6 +79,7 @@ def main() -> int:
     ap.add_argument("--base", default=str(DEFAULT_BASE), help="Чистая базовая копия Sea Dogs 1.061")
     ap.add_argument("--target", default=str(DEFAULT_TARGET), help="Целевая папка сборки GoldenReach/Game")
     ap.add_argument("--windowed", action="store_true", help="Собрать с оконным dgVoodoo.conf (для QA)")
+    ap.add_argument("--skip-video", action="store_true", help="Пропустить рендер AVI-роликов (для быстрой пересборки)")
     args = ap.parse_args()
 
     base = Path(args.base).resolve()
@@ -96,35 +97,50 @@ def main() -> int:
     menu_art = ROOT_DIR / "Assets" / "art-golden-reach-menu.jpg"
     ui_art = ROOT_DIR / "Assets" / "art-golden-reach-ui.jpg"
 
-    # 1. 45 3D-текстур (.tf)
-    _run_step("1/7 Генерация 45 3D-текстур (.tf)", [py, str(SCRIPT_DIR / "tex_procedural.py"), str(target)])
+    # 1. 45 высокодетализированных 512px 3D-текстур (.tf) из AI-мастер-текстур
+    _run_step("1/9 Генерация 45 512px 3D-текстур (.tf)", [py, str(SCRIPT_DIR / "tex_procedural.py"), str(target)])
 
-    # 2. Карта 1440x1080 + MAP.dll патч + 26 островов + паруса/флаги 4 сил
-    _run_step("2/7 Карта 1440x1080, MAP.dll и 26 островов", [py, str(SCRIPT_DIR / "map_engine.py"), str(target), "--1440"])
+    # 2. Карта 1200x900 (оригинальный стабильный MAP.dll + 26 новых островов + паруса/флаги 4 сил)
+    _run_step("2/9 Карта 1200x900, MAP.dll и 26 островов", [py, str(SCRIPT_DIR / "map_engine.py"), str(target), "--1200"])
 
     # 3. 3D-мир в Blender (26 островов, 22 города, 9 Dead-городов, 17 интерьеров)
-    _run_step("3/7 Компиляция 3D-мира в Blender 4.5.9", [
+    _run_step("3/9 Компиляция 3D-мира в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_world_gen.py"), "--", str(target),
     ])
 
     # 4. 25 3D-персонажей в Blender (Николас, Корвин Вейл, лидеры и стража 4 сил)
-    _run_step("4/7 Компиляция 25 3D-персонажей в Blender 4.5.9", [
+    _run_step("4/9 Компиляция 25 3D-персонажей в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_char_gen.py"), "--", str(base), str(target),
     ])
 
-    # 5. Перерисовка лиц/мундиров, 20 флажков на карте, map_rect=596, новое Меню и UI
-    _run_step("5/7 Текстуры персонажей, анимированные флажки и UI", [
+    # 5. Перерисовка лиц/мундиров, 20 флажков на карте, новое Меню с подсказками и UI
+    _run_step("5/9 Текстуры персонажей, анимированные флажки и UI", [
         py, str(SCRIPT_DIR / "char_textures.py"), str(target), str(menu_art), str(ui_art),
     ])
 
     # 6. Полная сюжетная кампания «Золотой Предел»
-    _run_step("6/7 Сборка сюжета «Золотой Предел»", [
+    _run_step("6/9 Сборка сюжета «Золотой Предел»", [
         py, str(SCRIPT_DIR / "story_builder.py"), str(base), str(target),
     ])
 
-    # 7. Рантайм-настройки + строгая валидация
-    _configure_runtime(target, windowed=args.windowed)
-    _run_step("7/7 Строгий статический аудит кампании", [
+    # 7. Встроенное сюжетное видео-интро (logo1.avi + logo2.avi: что было после 1-й части -> 2-я часть!)
+    if not args.skip_video:
+        _run_step("7/9 Сборка встроенных сюжетных видеороликов (Cinepak AVI)", [
+            py, str(SCRIPT_DIR / "intro_video_gen.py"), str(base), str(target),
+        ])
+
+    # 8. Управление WASD + M(Карта) + крупный чёткий UI (800x600) + FullHD 4xMSAA 16xAF dgVoodoo2
+    ui_cmd = [py, str(SCRIPT_DIR / "controls_ui_patch.py"), str(target)]
+    if args.windowed:
+        ui_cmd.append("--windowed")
+    _run_step("8/9 Управление WASD, крупный UI и оптимизация dgVoodoo2", ui_cmd)
+
+    # 9. Строгая статическая валидация
+    (target / "RESOURCE" / "SAVES").mkdir(parents=True, exist_ok=True)
+    trace = target / "trace.log"
+    if trace.is_file():
+        trace.unlink()
+    _run_step("9/9 Строгий статический аудит кампании", [
         py, str(SCRIPT_DIR / "verify_story.py"), str(base), str(target),
     ])
 
