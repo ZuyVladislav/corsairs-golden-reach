@@ -411,7 +411,17 @@ def _build_faction_fort_3d(style: str, out_path: str) -> dict:
         raw_by_tex.setdefault(tname, []).append(tuple(tri))
     bm.free()
 
-    textures, meshes = merge_meshes_by_texture(raw_by_tex, max_verts_per_mesh=4000, unknown_flag=0)
+    # 6. Художественные CC0 3D-пропсы Poly Haven на форте: 6 пушек на бастионах, пороховые бочки и скальное основание!
+    from blender_cc0_props import stamp_prop
+    for sx, rot_c in ((-0.62, math.pi / 2), (0.62, -math.pi / 2)):
+        for sz in (-0.70, 0.0, 0.70):
+            stamp_prop(raw_by_tex, "cannon", sx, 0.02, sz, scale=0.14, rot_y=rot_c)
+    for bx, bz in ((-0.46, 0.92), (0.46, 0.92), (-0.46, -0.92), (0.46, -0.92)):
+        stamp_prop(raw_by_tex, "barrel", bx, 0.02, bz, scale=0.11, rot_y=bx * 2.0)
+    for rx, rz, rs in ((-0.80, -1.28, 0.45), (0.80, -1.28, 0.45), (-0.80, 1.28, 0.45), (0.80, 1.28, 0.45)):
+        stamp_prop(raw_by_tex, "rock", rx, -0.49, rz, scale=(rs, rs * 0.65, rs), rot_y=rx + rz)
+
+    textures, meshes = merge_meshes_by_texture(raw_by_tex, max_verts_per_mesh=4500, unknown_flag=0)
     model = CffModel(textures=textures, meshes=meshes, build_bsp=True)
     return write_cff(out_path, model)
 
@@ -431,9 +441,10 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
     base_dir = argv[0] if len(argv) > 0 else r"C:\Users\vlado\Desktop\Корсары\Game"
     target_dir = argv[1] if len(argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game"
-    print("=== BUILDING 6 AAA 3D SHIPS (POLY HAVEN CC0) & 4 FACTION 3D FORTS IN BLENDER 4.5.9 ===")
-    from blender_ships_aaa import build_all_aaa_ships
+    print("=== BUILDING 6 AAA NEW SHIPS + 41 AAA NPC FLEET + 4 FACTION 3D FORTS IN BLENDER 4.5.9 ===")
+    from blender_ships_aaa import build_all_aaa_ships, build_all_npc_fleet_aaa
     build_all_aaa_ships(target_dir)
+    build_all_npc_fleet_aaa(target_dir)
     build_all_forts_3d(target_dir)
     print("=== 3D SHIPS & FORTS DONE! ===")
 

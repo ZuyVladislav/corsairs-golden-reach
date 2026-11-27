@@ -236,73 +236,77 @@ def make_striped_tent(size: int, c1: tuple[int, int, int], c2: tuple[int, int, i
 
 
 def generate_core_texture_pack(tex_dir: str) -> list[str]:
-    """Генерирует все 45 3D-текстур Golden Reach (512x512 из AI-мастеров, 0 квадратных примитивов!)."""
+    """Генерирует все 45 3D-текстур Golden Reach (1024x1024 для архитектуры/брусчатки/фасадов/дерева и 512px для деталей!)."""
     os.makedirs(tex_dir, exist_ok=True)
 
-    m_cobble = _load_master("master_cobble.jpg", 512, tile_y=True)
+    m_cobble = _load_master("master_cobble.jpg", 1024, tile_y=True)
     # В Sea Dogs V=0 — верх текстуры, а в bmesh боксов V растёт вверх, поэтому переворачиваем фасад арками вверх!
-    m_facade = _load_master("master_facade.jpg", 512, tile_y=False).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-    m_stone  = _load_master("master_stone.jpg",  512, tile_y=True)
-    m_roof   = _load_master("master_roof.jpg",   512, tile_y=True)
-    m_wood   = _load_master("master_wood.jpg",   512, tile_y=True)
+    m_facade = _load_master("master_facade.jpg", 1024, tile_y=False).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    m_stone  = _load_master("master_stone.jpg",  1024, tile_y=True)
+    m_roof   = _load_master("master_roof.jpg",   1024, tile_y=True)
+    m_wood   = _load_master("master_wood.jpg",   1024, tile_y=True)
+
+    # Если есть новая HD-текстура моря — используем её для портовой воды и фонтанов (512x512)
+    sea_master_p = os.path.join(ASSETS_TEX, "master_hd_sea.jpg")
+    m_sea = _load_master("master_hd_sea.jpg", 512, tile_y=True) if os.path.isfile(sea_master_p) else None
 
     specs = {
-        # Брусчатка и мощение улиц (512x512 живые камни со мхом!)
-        "gr_cobble.tf":      _tint_master(m_cobble, (186, 172, 146), 0.14, contrast=1.06),
+        # Брусчатка и мощение улиц (1024x1024 живые камни со мхом!)
+        "gr_cobble.tf":      _tint_master(m_cobble, (186, 172, 146), 0.14, contrast=1.08),
         "gr_stone_white.tf": _tint_master(m_stone,  (228, 224, 212), 0.36, brightness=1.12),
-        "gr_stone_warm.tf":  _tint_master(m_stone,  (204, 180, 142), 0.24, contrast=1.06),
-        "gr_stone_dark.tf":  _tint_master(m_stone,  (96, 98, 108),   0.52, brightness=0.82),
-        "gr_stone_volc.tf":  _tint_master(m_stone,  (88, 66, 62),    0.58, brightness=0.76, contrast=1.14),
-        "gr_rock.tf":        _tint_master(m_stone,  (118, 110, 100), 0.35, brightness=0.88),
-        "gr_cave_rock.tf":   _tint_master(m_stone,  (74, 92, 104),   0.56, brightness=0.78),
-        "gr_ruins_char.tf":  _tint_master(m_stone,  (68, 56, 52),    0.66, brightness=0.66),
+        "gr_stone_warm.tf":  _tint_master(m_stone,  (204, 180, 142), 0.24, contrast=1.08),
+        "gr_stone_dark.tf":  _tint_master(m_stone,  (96, 98, 108),   0.52, brightness=0.84),
+        "gr_stone_volc.tf":  _tint_master(m_stone,  (88, 66, 62),    0.58, brightness=0.78, contrast=1.16),
+        "gr_rock.tf":        _tint_master(m_stone,  (118, 110, 100), 0.35, brightness=0.90),
+        "gr_cave_rock.tf":   _tint_master(m_stone,  (74, 92, 104),   0.56, brightness=0.80),
+        "gr_ruins_char.tf":  _tint_master(m_stone,  (68, 56, 52),    0.66, brightness=0.68),
         "gr_brick_warm.tf":  _tint_master(m_stone,  (168, 96, 72),   0.46),
 
-        # Дерево (512x512 состаренный дуб с гвоздями и сучками!)
+        # Дерево (1024x1024 состаренный дуб с гвоздями и сучками!)
         "gr_wood_oak.tf":    _tint_master(m_wood,   (164, 118, 72),  0.22, brightness=1.10),
         "gr_wood_dark.tf":   _tint_master(m_wood,   (98, 66, 44),    0.34, brightness=0.88),
         "gr_wood_beam.tf":   _tint_master(m_wood,   (74, 48, 32),    0.45, brightness=0.78),
 
-        # Фасады 4 держав (512x512 арочные окна, ставни, ковка и штукатурка!)
-        "gr_facade_synd.tf": _tint_facade_preserve_warm_windows(m_facade, (226, 206, 166), 0.16, 1.02),
-        "gr_facade_leag.tf": _tint_facade_preserve_warm_windows(m_facade, (218, 226, 236), 0.34, 1.06),
-        "gr_facade_arma.tf": _tint_facade_preserve_warm_windows(m_facade, (186, 134, 118), 0.38, 0.94),
-        "gr_facade_mist.tf": _tint_facade_preserve_warm_windows(m_facade, (152, 136, 118), 0.42, 0.88),
+        # Фасады 4 держав (1024x1024 арочные окна, ставни, ковка и штукатурка!)
+        "gr_facade_synd.tf": _tint_facade_preserve_warm_windows(m_facade, (226, 206, 166), 0.16, 1.04),
+        "gr_facade_leag.tf": _tint_facade_preserve_warm_windows(m_facade, (218, 226, 236), 0.34, 1.08),
+        "gr_facade_arma.tf": _tint_facade_preserve_warm_windows(m_facade, (186, 134, 118), 0.38, 0.96),
+        "gr_facade_mist.tf": _tint_facade_preserve_warm_windows(m_facade, (152, 136, 118), 0.42, 0.90),
 
-        # Крыши 4 держав (512x512 волнистая средиземноморская черепица!)
-        "gr_roof_terra.tf":  _tint_master(m_roof,   (186, 86, 52),   0.18, contrast=1.08),
-        "gr_roof_jade.tf":   _tint_master(m_roof,   (48, 128, 114),  0.62, contrast=1.10),
-        "gr_roof_slate.tf":  _tint_master(m_roof,   (66, 88, 116),   0.64, contrast=1.08),
-        "gr_roof_crimson.tf":_tint_master(m_roof,   (152, 46, 42),   0.56, contrast=1.10),
+        # Крыши 4 держав (1024x1024 волнистая средиземноморская черепица!)
+        "gr_roof_terra.tf":  _tint_master(m_roof,   (186, 86, 52),   0.18, contrast=1.10),
+        "gr_roof_jade.tf":   _tint_master(m_roof,   (48, 128, 114),  0.62, contrast=1.12),
+        "gr_roof_slate.tf":  _tint_master(m_roof,   (66, 88, 116),   0.64, contrast=1.10),
+        "gr_roof_crimson.tf":_tint_master(m_roof,   (152, 46, 42),   0.56, contrast=1.12),
 
-        # Интерьерный мрамор, металл, окна, органика и вода
-        "gr_marble_floor.tf":make_marble_floor(256, (216, 206, 186), (76, 92, 102), 31),
-        "gr_marble_gold.tf": make_marble_floor(256, (228, 216, 190), (156, 126, 74), 32),
-        "gr_window_warm.tf": make_stained_window(256, (248, 202, 116), (48, 34, 22)),
-        "gr_window_blue.tf": make_stained_window(256, (142, 192, 226), (34, 42, 58)),
-        "gr_water_fnt.tf":   make_water_ripple(256, (34, 118, 148), (124, 214, 232), 77),
-        "gr_sea_port.tf":    make_water_ripple(256, (24, 78, 104),  (68, 148, 168), 82),
-        "gr_grass.tf":       make_organic_terrain(256, (62, 102, 48), (94, 132, 64), 71),
-        "gr_sand.tf":        make_organic_terrain(256, (206, 186, 136), (178, 154, 108), 72),
-        "gr_foliage.tf":     make_organic_terrain(256, (38, 86, 36), (78, 134, 52), 83),
-        "gr_gold_metal.tf":  make_organic_terrain(128, (232, 190, 78), (168, 126, 42), 81),
-        "gr_iron_dark.tf":   make_organic_terrain(128, (54, 58, 64), (28, 32, 36), 84),
-        "gr_cave_glow.tf":   make_water_ripple(128, (36, 112, 118), (118, 238, 230), 88),
-        "gr_volcano_lava.tf":make_water_ripple(128, (148, 36, 18), (242, 126, 36), 90),
-        "gr_tent_gold.tf":   make_striped_tent(256, (226, 204, 154), (156, 46, 40)),
-        "gr_tent_blue.tf":   make_striped_tent(256, (230, 228, 218), (38, 72, 128)),
-        "gr_carpet_royal.tf":make_banner_tex(256, (118, 26, 32), (226, 182, 76), "compass"),
+        # Интерьерный мрамор, металл, окна, органика и вода (512x512!)
+        "gr_marble_floor.tf":make_marble_floor(512, (216, 206, 186), (76, 92, 102), 31),
+        "gr_marble_gold.tf": make_marble_floor(512, (228, 216, 190), (156, 126, 74), 32),
+        "gr_window_warm.tf": make_stained_window(512, (248, 202, 116), (48, 34, 22)),
+        "gr_window_blue.tf": make_stained_window(512, (142, 192, 226), (34, 42, 58)),
+        "gr_water_fnt.tf":   _tint_master(m_sea, (80, 195, 225), 0.30, brightness=1.18) if m_sea else make_water_ripple(512, (34, 118, 148), (124, 214, 232), 77),
+        "gr_sea_port.tf":    _tint_master(m_sea, (38, 126, 152), 0.18, brightness=1.06) if m_sea else make_water_ripple(512, (24, 78, 104),  (68, 148, 168), 82),
+        "gr_grass.tf":       make_organic_terrain(512, (58, 98, 44), (92, 134, 62), 71),
+        "gr_sand.tf":        make_organic_terrain(512, (210, 190, 140), (178, 154, 108), 72),
+        "gr_foliage.tf":     make_organic_terrain(512, (34, 84, 34), (76, 136, 50), 83),
+        "gr_gold_metal.tf":  make_organic_terrain(256, (232, 190, 78), (168, 126, 42), 81),
+        "gr_iron_dark.tf":   make_organic_terrain(256, (54, 58, 64), (28, 32, 36), 84),
+        "gr_cave_glow.tf":   make_water_ripple(256, (36, 112, 118), (118, 238, 230), 88),
+        "gr_volcano_lava.tf":make_water_ripple(256, (148, 36, 18), (242, 126, 36), 90),
+        "gr_tent_gold.tf":   make_striped_tent(512, (226, 204, 154), (156, 46, 40)),
+        "gr_tent_blue.tf":   make_striped_tent(512, (230, 228, 218), (38, 72, 128)),
+        "gr_carpet_royal.tf":make_banner_tex(512, (118, 26, 32), (226, 182, 76), "compass"),
 
-        # Штандарты и атласы 3D-шляп 4 держав
-        "gr_banner_synd.tf": make_banner_tex(256, (18, 76, 78), (228, 186, 76), "compass"),
-        "gr_banner_leag.tf": make_banner_tex(256, (30, 58, 112), (235, 232, 218), "lighthouse"),
-        "gr_banner_arma.tf": make_banner_tex(256, (116, 24, 26), (226, 184, 78), "cross"),
-        "gr_banner_mist.tf": make_banner_tex(256, (34, 34, 40), (212, 64, 52), "helm"),
-        "gr_hat_nicolas.tf": make_cloth_hat_tex(128, (24, 38, 56), (232, 188, 76), (214, 54, 48)),
-        "gr_hat_synd.tf":    make_cloth_hat_tex(128, (18, 66, 68), (236, 196, 82), (240, 236, 224)),
-        "gr_hat_leag.tf":    make_cloth_hat_tex(128, (28, 52, 98), (224, 224, 232), (82, 168, 230)),
-        "gr_hat_arma.tf":    make_cloth_hat_tex(128, (88, 22, 24), (228, 182, 68), (242, 198, 72)),
-        "gr_hat_mist.tf":    make_cloth_hat_tex(128, (32, 30, 34), (192, 146, 68), (198, 46, 46)),
+        # Штандарты и атласы 3D-шляп 4 держав (512x512 / 256x256)
+        "gr_banner_synd.tf": make_banner_tex(512, (18, 76, 78), (228, 186, 76), "compass"),
+        "gr_banner_leag.tf": make_banner_tex(512, (30, 58, 112), (235, 232, 218), "lighthouse"),
+        "gr_banner_arma.tf": make_banner_tex(512, (116, 24, 26), (226, 184, 78), "cross"),
+        "gr_banner_mist.tf": make_banner_tex(512, (34, 34, 40), (212, 64, 52), "helm"),
+        "gr_hat_nicolas.tf": make_cloth_hat_tex(256, (24, 38, 56), (232, 188, 76), (214, 54, 48)),
+        "gr_hat_synd.tf":    make_cloth_hat_tex(256, (18, 66, 68), (236, 196, 82), (240, 236, 224)),
+        "gr_hat_leag.tf":    make_cloth_hat_tex(256, (28, 52, 98), (224, 224, 232), (82, 168, 230)),
+        "gr_hat_arma.tf":    make_cloth_hat_tex(256, (88, 22, 24), (228, 182, 68), (242, 198, 72)),
+        "gr_hat_mist.tf":    make_cloth_hat_tex(256, (32, 30, 34), (192, 146, 68), (198, 46, 46)),
     }
     written = []
     for fname, im in specs.items():

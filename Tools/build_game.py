@@ -97,60 +97,65 @@ def main() -> int:
     menu_art = ROOT_DIR / "Assets" / "art-golden-reach-menu.jpg"
     ui_art = ROOT_DIR / "Assets" / "art-golden-reach-ui.jpg"
 
-    # 1. 45 высокодетализированных 512px 3D-текстур (.tf) из AI-мастер-текстур
-    _run_step("1/11 Генерация 45 512px 3D-текстур (.tf)", [py, str(SCRIPT_DIR / "tex_procedural.py"), str(target)])
+    # 1. 45 высокодетализированных 1024px 3D-текстур (.tf) из AI-мастер-текстур
+    _run_step("1/12 Генерация 45 1024px 3D-текстур (.tf)", [py, str(SCRIPT_DIR / "tex_procedural.py"), str(target)])
 
-    # 2. Карта 1200x900 (оригинальный стабильный MAP.dll + 26 новых островов + паруса/флаги 4 сил + DESC фортов)
-    _run_step("2/11 Карта 1200x900, MAP.dll и 26 островов", [py, str(SCRIPT_DIR / "map_engine.py"), str(target), "--1200"])
+    # 2. Карта 1200x900 (оригинальный стабильный MAP.dll + 26 новых островов + DESC фортов)
+    _run_step("2/12 Карта 1200x900, MAP.dll и 26 островов", [py, str(SCRIPT_DIR / "map_engine.py"), str(target), "--1200"])
 
-    # 3. 6 новых классов кораблей (Ships.idf, карточки 231x193, .nme/.txt, DESC, 512px текстуры корпусов/палуб и Fortus, верфи .sht)
-    _run_step("3/11 Новые 6 классов кораблей, текстуры корпусов и верфи", [
+    # 3. HD-окружение 1024px (12 небес, 7 морей, 19 парусов, 20 флагов 512px и 10 PBR-текстур CC0-пропсов)
+    _run_step("3/12 HD-текстуры неба, моря, парусов 1024px и CC0-пропсов", [
+        py, str(SCRIPT_DIR / "hd_environment_pack.py"), str(base), str(target),
+    ])
+
+    # 4. 6 новых классов кораблей + 1024px 2K-PBR текстуры всего флота (47 кораблей!) и верфи
+    _run_step("4/12 Новые 6 классов кораблей, 1024px PBR-текстуры флота и верфи", [
         py, str(SCRIPT_DIR / "ships_engine.py"), str(base), str(target),
     ])
 
-    # 4. 3D-мир в Blender (26 островов, 22 города, 9 Dead-городов, 17 интерьеров)
-    _run_step("4/11 Компиляция 3D-мира в Blender 4.5.9", [
+    # 5. 3D-мир в Blender (26 детализированных островов со скалами/пирсами, 22 города, 9 Dead-городов, 17 интерьеров с CC0-пропсами)
+    _run_step("5/12 Компиляция HD 3D-мира с CC0-пропсами в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_world_gen.py"), "--", str(target),
     ])
 
-    # 5. 6 новых 3D-кораблей и 4 новых 3D-форта держав в Blender 4.5.9
-    _run_step("5/11 Компиляция 6 новых 3D-кораблей и 4 3D-фортов в Blender 4.5.9", [
+    # 6. 47 AAA 3D-кораблей (6 флагманов + 41 базовый флот НПС) и 4 3D-форта держав с пушками в Blender 4.5.9
+    _run_step("6/12 Компиляция 47 AAA 3D-кораблей и 4 3D-фортов в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_ships_forts_gen.py"), "--", str(base), str(target),
     ])
 
-    # 6. 25 3D-персонажей в Blender (Николас, Корвин Вейл, лидеры и стража 4 сил)
-    _run_step("6/11 Компиляция 25 3D-персонажей в Blender 4.5.9", [
+    # 7. 25 3D-персонажей в Blender (Николас, Корвин Вейл, лидеры и стража 4 сил)
+    _run_step("7/12 Компиляция 25 3D-персонажей в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_char_gen.py"), "--", str(base), str(target),
     ])
 
-    # 7. Перерисовка лиц/мундиров, 20 флажков на карте, новое Меню с подсказками и UI
-    _run_step("7/11 Текстуры персонажей, анимированные флажки и UI", [
+    # 8. Перерисовка лиц/мундиров, 20 флажков на карте, новое Меню с подсказками и UI
+    _run_step("8/12 Текстуры персонажей, анимированные флажки и UI", [
         py, str(SCRIPT_DIR / "char_textures.py"), str(target), str(menu_art), str(ui_art),
     ])
 
-    # 8. Полная сюжетная кампания «Золотой Предел»
-    _run_step("8/11 Сборка сюжета «Золотой Предел»", [
+    # 9. Полная сюжетная кампания «Золотой Предел»
+    _run_step("9/12 Сборка сюжета «Золотой Предел»", [
         py, str(SCRIPT_DIR / "story_builder.py"), str(base), str(target),
     ])
 
-    # 9. Встроенное сюжетное видео-интро (logo1.avi + logo2.avi: что было после 1-й части -> 2-я часть!)
+    # 10. Встроенное сюжетное видео-интро (logo1.avi + logo2.avi: что было после 1-й части -> 2-я часть!)
     if not args.skip_video:
-        _run_step("9/11 Сборка встроенных сюжетных видеороликов (Cinepak AVI)", [
+        _run_step("10/12 Сборка встроенных сюжетных видеороликов (Cinepak AVI)", [
             py, str(SCRIPT_DIR / "intro_video_gen.py"), str(base), str(target),
         ])
 
-    # 10. Управление WASD + M(Карта) + крупный чёткий UI (800x600) + FullHD 4xMSAA 16xAF dgVoodoo2
+    # 11. Управление WASD + M(Карта) + 16:9 1280x720 + Full HD/2K 8xMSAA 16xAF Phong dgVoodoo2
     ui_cmd = [py, str(SCRIPT_DIR / "controls_ui_patch.py"), str(target)]
     if args.windowed:
         ui_cmd.append("--windowed")
-    _run_step("10/11 Управление WASD, крупный UI и оптимизация dgVoodoo2", ui_cmd)
+    _run_step("11/12 Управление WASD, 16:9 UI и Full HD/2K dgVoodoo2", ui_cmd)
 
-    # 11. Строгая статическая валидация
+    # 12. Строгая статическая валидация
     (target / "RESOURCE" / "SAVES").mkdir(parents=True, exist_ok=True)
     trace = target / "trace.log"
     if trace.is_file():
         trace.unlink()
-    _run_step("11/11 Строгий статический аудит кампании", [
+    _run_step("12/12 Строгий статический аудит кампании", [
         py, str(SCRIPT_DIR / "verify_story.py"), str(base), str(target),
     ])
 

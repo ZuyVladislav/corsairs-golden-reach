@@ -107,33 +107,54 @@ STYLE_PALETTE = {
 # МОДУЛЬНЫЕ 3D-ЭЛЕМЕНТЫ АРХИТЕКТУРЫ (балконы, пушки, деревья, корабли, шатры)
 # ==============================================================================
 
-def add_tree(bm, x, z, h=2.4, mat_trunk=5, mat_leaf=10, style="palm"):
-    """Добавляет органическую 3D-пальму (изогнутый ствол + 8 дугообразных ветвей) или пышный кипарис."""
+def add_tree(bm, x, z, h=2.4, mat_trunk=5, mat_leaf=10, style="palm", base_y=0.0):
+    """Добавляет органическую 3D-пальму (изогнутый ствол + 8 плавно поникающих листьев-дуг без коробок) или кипарис."""
     if style == "cypress":
-        add_cylinder(bm, x, h * 0.20, z, 0.12, h * 0.40, segs=8, mat_idx=mat_trunk)
-        add_cone(bm, x, h * 0.50, z, 0.54, 0.34, h * 0.36, segs=10, mat_idx=mat_leaf)
-        add_cone(bm, x, h * 0.78, z, 0.38, 0.05, h * 0.56, segs=10, mat_idx=mat_leaf)
+        add_cylinder(bm, x, base_y + h * 0.20, z, 0.12, h * 0.40, segs=8, mat_idx=mat_trunk)
+        add_cone(bm, x, base_y + h * 0.50, z, 0.54, 0.34, h * 0.36, segs=10, mat_idx=mat_leaf)
+        add_cone(bm, x, base_y + h * 0.78, z, 0.38, 0.05, h * 0.56, segs=10, mat_idx=mat_leaf)
     else:
-        # Плавно изогнутый 4-сегментный ствол пальмы с сужением
-        segs_n = 4
-        dx_step = 0.09 if x >= 0 else -0.09
+        segs_n = 5
+        k_h = max(0.52, h / 2.4)
+        dx_step = (0.070 if x >= 0 else -0.070) * k_h
         cx_t, cz_t = x, z
         seg_h = (h * 0.86) / segs_n
         for si in range(segs_n):
-            r_bot = 0.13 - si * 0.018
-            cy = (si + 0.5) * seg_h
-            add_cone(bm, cx_t, cy, cz_t, r_bot, r_bot * 0.84, seg_h + 0.04, segs=8, mat_idx=mat_trunk)
-            cx_t += dx_step * (0.4 + si * 0.35)
-        # 8 изящных ниспадающих пальмовых ветвей в 2 яруса
-        top_y = h * 0.86
-        for k in range(8):
-            ang = k * math.pi / 4.0
+            r_bot = (0.11 - si * 0.014) * k_h
+            cy = base_y + (si + 0.5) * seg_h
+            add_cone(bm, cx_t, cy, cz_t, r_bot, r_bot * 0.85, seg_h + 0.04 * k_h, segs=8, mat_idx=mat_trunk)
+            cx_t += dx_step * (0.35 + si * 0.28)
+        # 7 изящных ниспадающих пальмовых вай из сужающихся треугольных сегментов (никаких плоских коробок!)
+        top_y = base_y + h * 0.86
+        uv_layer = bm.loops.layers.uv.verify()
+        for k in range(7):
+            ang = k * (2.0 * math.pi / 7.0) + (x * 0.3)
             ca, sa = math.cos(ang), math.sin(ang)
-            # Внутреннее звено (поднятое)
-            add_box(bm, cx_t + ca * 0.36, top_y + 0.14, cz_t + sa * 0.36, 0.68, 0.06, 0.24, mat_idx=mat_leaf, rot_z=ang)
-            # Внешнее поникающее звено
-            add_box(bm, cx_t + ca * 0.82, top_y - 0.04, cz_t + sa * 0.82, 0.62, 0.05, 0.20, mat_idx=mat_leaf, rot_z=ang)
-        add_cone(bm, cx_t, top_y + 0.22, cz_t, 0.36, 0.06, 0.24, segs=8, mat_idx=mat_leaf)
+            px, pz = -sa, ca  # перпендикуляр к направлению листа
+            # 4 точки вдоль дуги листа (поднимается, затем плавно поникает вниз!)
+            r_pts = (0.03 * k_h, 0.42 * (h / 2.5), 0.86 * (h / 2.5), 1.24 * (h / 2.5))
+            y_pts = (0.03 * k_h, 0.26 * (h / 2.5), 0.12 * (h / 2.5), -0.24 * (h / 2.5))
+            w_pts = (0.07 * k_h, 0.21 * (h / 2.5), 0.15 * (h / 2.5), 0.02 * k_h)
+            rings_l = []
+            for rr, yy, ww in zip(r_pts, y_pts, w_pts):
+                bx, by, bz = cx_t + ca * rr, top_y + yy, cz_t + sa * rr
+                # bmesh хранит (X_sd, Z_sd, Y_up)
+                vL = bm.verts.new((bx - px * ww, bz - pz * ww, by - ww * 0.18))
+                vM = bm.verts.new((bx,           bz,           by + ww * 0.10))
+                vR = bm.verts.new((bx + px * ww, bz + pz * ww, by - ww * 0.18))
+                rings_l.append((vL, vM, vR))
+            for si in range(len(rings_l) - 1):
+                aL, aM, aR = rings_l[si]
+                bL, bM, bR = rings_l[si + 1]
+                for quad in ((aL, aM, bM, bL), (aM, aR, bR, bM), (bL, bM, aM, aL), (bM, bR, aR, aM)):
+                    try:
+                        f = bm.faces.new(quad)
+                        f.material_index = mat_leaf
+                        for lp in f.loops:
+                            lp[uv_layer].uv = (lp.vert.co.x * 0.6, lp.vert.co.y * 0.6)
+                    except ValueError:
+                        pass
+        add_cone(bm, cx_t, top_y + 0.12 * k_h, cz_t, 0.18 * k_h, 0.04 * k_h, 0.20 * k_h, segs=8, mat_idx=mat_leaf)
 
 
 def add_cannon_prop(bm, x, y, z, rot_z=0.0, mat_wood=4, mat_iron=11):
@@ -372,15 +393,11 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     add_box(bm,  0.00, 2.85, 7.6, 4.60, 0.72, 1.35, mat_idx=1, uv_scale=0.5)
     if not dead_version:
         add_box(bm, 0.0, 3.65, 7.6, 0.85, 0.95, 0.08, mat_idx=6)  # знамя над воротами!
-    # 4 пушки на набережной, смотрящие в гавань
-    for cx in (-4.4, -2.9, 2.9, 4.4):
-        add_cannon_prop(bm, cx, 0.96, 7.6, rot_z=math.pi / 2)
-    # Деревянный пирс в бухту + кнехты + груз + ПРИШВАРТОВАННЫЙ 3D-КОРАБЛЬ!
+    # Деревянный пирс в бухту + кнехты (а 4 пушки, бочки, ящики, фонари, скалы и AAA-корабль добавляются ниже из CC0 Poly Haven!)
     add_box(bm, 0.0, -0.06, 11.4, 3.4, 0.24, 6.8, mat_idx=4, uv_scale=0.55)
     for pz in (9.2, 11.4, 13.6):
         add_cylinder(bm, -1.55, 0.22, pz, 0.14, 0.55, segs=6, mat_idx=5)
         add_cylinder(bm,  1.55, 0.22, pz, 0.14, 0.55, segs=6, mat_idx=5)
-    add_moored_ship(bm, 4.6 if layout % 2 == 0 else -4.6, 12.6, rot_z=math.radians(82 if layout % 2 == 0 else 98))
 
     # Высокий МАЯК и угловые башни-бастионы (разный силуэт у разных стилей!)
     lh_x = 9.4 if layout % 2 == 0 else -9.4
@@ -395,12 +412,10 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
         if not dead_version:
             add_cone(bm, bx, bh + 0.75, bz, 1.72, 0.10, 1.5, segs=10, mat_idx=3)
 
-    # 6. ЖИВЫЕ ДЕТАЛИ: рыночные лавки, бочки, ящики, фонари и пальмы/кипарисы!
+    # 6. ЖИВЫЕ ДЕТАЛИ: рыночные лавки, фонарные столбы и плавные пальмы/кипарисы!
     tree_style = "cypress" if style in ("leag", "arma") else "palm"
     for tx, tz in [(-4.7, -5.4), (4.7, -5.4), (-5.2, 6.2), (5.2, 6.2)]:
         add_tree(bm, tx, tz, h=rng.uniform(2.5, 3.2), style=tree_style)
-    add_crate_barrel_cluster(bm, -4.6, 0.4)
-    add_crate_barrel_cluster(bm,  4.6, 0.4)
     if layout not in (3, 5):
         add_market_stall(bm, -4.6, 5.2, rot_z=0.4, mat_wood=4, mat_beam=5, mat_tent=12)
         add_market_stall(bm,  4.6, 5.2, rot_z=-0.4, mat_wood=4, mat_beam=5, mat_tent=12)
@@ -408,24 +423,45 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     for lx, lz in [(-3.3, -3.3), (3.3, -3.3), (-3.3, 3.3), (3.3, 3.3)]:
         add_cylinder(bm, lx, 0.12, lz, 0.14, 0.24, segs=8, mat_idx=1)
         add_cylinder(bm, lx, 1.05, lz, 0.055, 1.75, segs=8, mat_idx=11)
-        add_cone(bm, lx, 2.02, lz, 0.12, 0.18, 0.26, segs=8, mat_idx=9)
-        add_cone(bm, lx, 2.22, lz, 0.20, 0.02, 0.16, segs=8, mat_idx=11)
 
     lights = [
-        ((-3.3, 2.1, -3.3), (0.48, 0.38, 0.22), 5.2),
-        (( 3.3, 2.1, -3.3), (0.48, 0.38, 0.22), 5.2),
-        ((-3.3, 2.1,  3.3), (0.48, 0.38, 0.22), 5.2),
-        (( 3.3, 2.1,  3.3), (0.48, 0.38, 0.22), 5.2),
+        ((-3.3, 2.1, -3.3), (0.55, 0.44, 0.28), 6.0),
+        (( 3.3, 2.1, -3.3), (0.55, 0.44, 0.28), 6.0),
+        ((-3.3, 2.1,  3.3), (0.55, 0.44, 0.28), 6.0),
+        (( 3.3, 2.1,  3.3), (0.55, 0.44, 0.28), 6.0),
     ]
+    amb = pal["ambient"] if not dead_version else (0.28, 0.24, 0.22)
+    scol = pal["sun_col"] if not dead_version else (0.45, 0.36, 0.30)
     tris = bmesh_to_cff_tris(
         bm,
         tex_names,
         lights=lights,
-        ambient=pal["ambient"] if not dead_version else (0.28, 0.24, 0.22),
+        ambient=amb,
         sun_dir=(0.46, 0.78, -0.42),
-        sun_col=pal["sun_col"] if not dead_version else (0.45, 0.36, 0.30),
+        sun_col=scol,
     )
     bm.free()
+
+    # 7. ХУДОЖЕСТВЕННЫЕ CC0 3D-ПРОПСЫ POLY HAVEN В ГОРОДЕ (0 коробок!):
+    from blender_cc0_props import stamp_prop
+    # 4 настоящие 3D-пушки с колёсами и ядрами на набережной
+    for cx in (-4.4, -2.9, 2.9, 4.4):
+        stamp_prop(tris, "cannon", cx, 0.96, 7.6, scale=0.68, rot_y=0.0, ambient=amb, sun_col=scol)
+    # Резные бочки, ящики и сундук с грузом по бокам площади и на пирсе
+    for bx, bz in ((-4.6, 0.35), (-4.2, 0.85), (4.6, 0.35), (4.2, 0.85), (-1.1, 10.4), (1.1, 11.8)):
+        stamp_prop(tris, "barrel", bx, 0.0, bz, scale=0.62, rot_y=bx + bz, ambient=amb, sun_col=scol)
+    for kx, kz, kr in ((-4.8, 0.95, 0.3), (4.8, 0.95, -0.4), (1.1, 10.6, 0.2)):
+        stamp_prop(tris, "crate", kx, 0.0, kz, scale=0.52, rot_y=kr, ambient=amb, sun_col=scol)
+    stamp_prop(tris, "chest", -4.4, 0.0, -0.35, scale=0.46, rot_y=0.9, ambient=amb, sun_col=scol)
+    # 4 резных деревянных фонаря Poly Haven на уличных столбах
+    for lx, lz in [(-3.3, -3.3), (3.3, -3.3), (-3.3, 3.3), (3.3, 3.3)]:
+        stamp_prop(tris, "lantern", lx, 1.90, lz, scale=0.42, rot_y=0.4, ambient=(0.85, 0.72, 0.42), sun_col=(0.4, 0.3, 0.15))
+    # НАСТОЯЩИЙ ПРИШВАРТОВАННЫЙ AAA-КОРАБЛЬ У ПИРСА В ГАВАНИ!
+    ship_x = 4.9 if layout % 2 == 0 else -4.9
+    stamp_prop(tris, "moored_ship", ship_x, -0.45, 13.4, scale=9.2, rot_y=math.radians(78 if layout % 2 == 0 else 102), ambient=amb, sun_col=scol)
+    # Прибрежные скалы Poly Haven по флангам бухты за молами
+    stamp_prop(tris, "rock", -14.5, -0.35, 13.8, scale=(6.5, 4.5, 6.5), rot_y=0.5, ambient=amb, sun_col=scol)
+    stamp_prop(tris, "rock",  14.5, -0.35, 13.8, scale=(6.5, 4.5, 6.5), rot_y=-0.8, ambient=amb, sun_col=scol)
 
     prefix = f"Dead_{isl.city_id}" if dead_version else isl.city_id
     texs, meshes = merge_meshes_by_texture(tris, max_verts_per_mesh=6500, unknown_flag=0)
@@ -584,8 +620,13 @@ def build_all_interiors(game_dir: str) -> list[str]:
         add_box(bm, 0.0, 0.58, 2.74, 0.84, 1.16, 0.09, mat_idx=3)
 
         lights = [((0.0, 1.72, -0.15), (0.90, 0.76, 0.48), 5.2), ((0.0, 1.35, -2.30), (0.85, 0.62, 0.36), 4.2), ((2.1, 1.25, 0.0), (0.55, 0.48, 0.36), 3.8)]
-        tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.30, 0.28, 0.24))
+        tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.34, 0.31, 0.27))
         bm.free()
+        from blender_cc0_props import stamp_prop
+        for bx in (-1.05, 1.05):
+            stamp_prop(tris, "barrel", bx, 0.0, -2.95, scale=0.60, rot_y=bx, ambient=(0.50, 0.42, 0.32))
+        stamp_prop(tris, "chest", -2.05, 0.0, -2.20, scale=0.45, rot_y=0.5, ambient=(0.52, 0.44, 0.32))
+        stamp_prop(tris, "lantern", 0.95, 0.56, -2.32, scale=0.28, rot_y=0.2, ambient=(0.88, 0.72, 0.44))
         texs, meshes = merge_meshes_by_texture(tris, max_verts_per_mesh=6000)
         write_cff(os.path.join(mod_dir, cff_n), CffModel(textures=texs, meshes=meshes, build_bsp=True))
 
@@ -642,8 +683,13 @@ def build_all_interiors(game_dir: str) -> list[str]:
         add_quad_sd(bm, (-0.7, 0.85, -2.14), (-0.7, 1.85, -2.14), (0.7, 1.85, -2.14), (0.7, 0.85, -2.14), 6)
         add_cylinder(bm, 0.0, 1.72, 0.1, 0.42, 0.08, segs=12, mat_idx=7)
         lights = [((0.0, 1.65, 0.0), (0.92, 0.80, 0.56), 4.6), ((0.0, 1.2, -1.2), (0.75, 0.60, 0.40), 3.6)]
-        tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.34, 0.31, 0.27))
+        tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.36, 0.33, 0.29))
         bm.free()
+        from blender_cc0_props import stamp_prop
+        stamp_prop(tris, "chest", -1.45, 0.0, -1.50, scale=0.48, rot_y=0.5, ambient=(0.55, 0.48, 0.36))
+        stamp_prop(tris, "crate",  1.45, 0.0, -1.45, scale=0.46, rot_y=-0.3, ambient=(0.50, 0.44, 0.36))
+        stamp_prop(tris, "barrel", -1.55, 0.0, 1.35, scale=0.56, rot_y=0.2, ambient=(0.50, 0.44, 0.36))
+        stamp_prop(tris, "barrel",  1.55, 0.0, 1.35, scale=0.56, rot_y=1.1, ambient=(0.50, 0.44, 0.36))
         texs, meshes = merge_meshes_by_texture(tris)
         write_cff(os.path.join(mod_dir, cff_n), CffModel(textures=texs, meshes=meshes, build_bsp=True))
         walls = [(-1.35, -0.45, 1.35, -0.45), (1.35, -0.45, 1.35, 1.70), (1.35, 1.70, -1.35, 1.70), (-1.35, 1.70, -1.35, -0.45)]
@@ -670,12 +716,8 @@ def build_all_interiors(game_dir: str) -> list[str]:
         tex_names = ["gr_wood_dark.tga", pal["stone"], pal["beam"], pal["wood"], "gr_wood_beam.tga", "gr_window_blue.tga", pal["banner"], "gr_gold_metal.tga", "gr_iron_dark.tga"]
         bm = bmesh.new()
         _build_room_shell(bm, -2.2, 2.2, -2.3, 3.1, 2.25, 0, 1, 4)
-        # Чертёжный стол корабела
+        # Чертёжный стол корабела (а прямо на столе — детализированный AAA-макет корабля из Poly Haven!)
         add_box(bm, 0.0, 0.30, -0.85, 2.2, 0.60, 0.56, mat_idx=3)
-        # 3D-макет корпуса фрегата прямо на столе!
-        add_box(bm, 0.0, 0.74, -0.85, 0.95, 0.24, 0.26, mat_idx=2)
-        add_cylinder(bm, -0.15, 1.05, -0.85, 0.025, 0.56, segs=6, mat_idx=3)
-        add_cylinder(bm,  0.22, 1.02, -0.85, 0.025, 0.50, segs=6, mat_idx=3)
         # Боковые стеллажи с досками, штурвалом и якорем
         add_box(bm, -1.85, 0.55, 0.1, 0.55, 1.1, 2.4, mat_idx=2)
         add_box(bm,  1.85, 0.55, 0.1, 0.55, 1.1, 2.4, mat_idx=2)
@@ -684,8 +726,12 @@ def build_all_interiors(game_dir: str) -> list[str]:
         add_box(bm, 0.0, 0.62, 3.04, 0.86, 1.24, 0.08, mat_idx=3)
         add_box(bm, 2.14, 1.2, 0.0, 0.06, 1.1, 1.2, mat_idx=5)  # окно на гавань
         lights = [((0.0, 1.75, 0.0), (0.85, 0.78, 0.62), 4.8), ((1.8, 1.2, 0.0), (0.55, 0.65, 0.78), 3.8)]
-        tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.33, 0.31, 0.28))
+        tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.35, 0.33, 0.30))
         bm.free()
+        from blender_cc0_props import stamp_prop
+        stamp_prop(tris, "moored_ship", 0.0, 0.62, -0.85, scale=1.15, rot_y=0.18, ambient=(0.56, 0.52, 0.46))
+        stamp_prop(tris, "barrel", -1.45, 0.0, 1.45, scale=0.56, rot_y=0.4, ambient=(0.50, 0.46, 0.40))
+        stamp_prop(tris, "crate",   1.45, 0.0, 1.45, scale=0.46, rot_y=-0.3, ambient=(0.50, 0.46, 0.40))
         texs, meshes = merge_meshes_by_texture(tris)
         write_cff(os.path.join(mod_dir, cff_n), CffModel(textures=texs, meshes=meshes, build_bsp=True))
         walls = [(-1.45, -0.45, 1.45, -0.45), (1.45, -0.45, 1.45, 1.70), (1.45, 1.70, -1.45, 1.70), (-1.45, 1.70, -1.45, -0.45)]
@@ -819,7 +865,8 @@ def build_all_interiors(game_dir: str) -> list[str]:
 # ==============================================================================
 
 def build_island_sea_3d(game_dir: str, isl: IslandSpec) -> dict:
-    """Генерирует уникальную 3D-модель острова в море (радиус ~26 ед., высота пика ~6..11 ед., бухта + порт + форт + маяк)."""
+    """Генерирует высокодетализированный 3D-остров в море (36x10 рельеф, фотосканы скал/утёсов Poly Haven,
+    пальмовые рощи, деревянный пирс, пришвартованный корабль, порт, форт и маяк — ~3800-5000 граней!)."""
     style = isl.arch_style if isl.arch_style in STYLE_PALETTE else "synd"
     pal = STYLE_PALETTE[style]
     tex_names = [
@@ -830,51 +877,53 @@ def build_island_sea_3d(game_dir: str, isl: IslandSpec) -> dict:
         pal["facade"],          # 4 домики порта в бухте
         pal["roof"],            # 5 крыши города
         "gr_volcano_lava.tga" if isl.island_shape == "volcano" else "gr_gold_metal.tga",  # 6 кратер / шпиль маяка
+        pal["beam"],            # 7 стволы пальм
+        "gr_foliage.tga",       # 8 тропическая листва рощ
     ]
 
     bm = bmesh.new()
-    # Создаём радиально-концентрическую рельефную сетку острова (24 сектора x 6 колец)
-    n_ang = 24
-    n_rings = 6
-    base_r = 25.0 + (isl.island_radius - 45.0) * 0.25
+    # Высокодетализированная радиально-концентрическая рельефная сетка острова (36 секторов x 10 колец!)
+    n_ang = 36
+    n_rings = 10
+    base_r = 25.5 + (isl.island_radius - 45.0) * 0.25
     rng = random.Random(isl.seed * 31)
-    ph = [rng.uniform(0, 2 * math.pi) for _ in range(4)]
+    ph = [rng.uniform(0, 2 * math.pi) for _ in range(6)]
 
     def height_at(r_norm: float, ang: float) -> float:
-        # Вырезаем открытую бухту с юга (ang ~ +pi/2 -> z > 0!)
         bay_d = math.atan2(math.sin(ang - math.pi / 2), math.cos(ang - math.pi / 2))
-        bay_cut = math.exp(-((bay_d / 0.52) ** 2)) * (0.85 if r_norm > 0.35 else 0.35)
+        bay_cut = math.exp(-((bay_d / 0.50) ** 2)) * (0.85 if r_norm > 0.35 else 0.35)
         edge = max(0.0, 1.0 - r_norm - bay_cut * 0.45)
         if edge <= 0.0:
-            return -0.6
+            return -0.75
         if isl.island_shape == "volcano":
-            peak = 10.5 * (edge ** 1.15)
-            # Кратер на вершине
+            peak = 11.2 * (edge ** 1.15)
             if r_norm < 0.22:
-                peak -= (0.22 - r_norm) * 14.0
+                peak -= (0.22 - r_norm) * 14.5
         elif isl.island_shape == "twin":
-            peak = 7.8 * edge * (0.65 + 0.55 * abs(math.cos(ang + ph[0])))
+            peak = 8.4 * edge * (0.65 + 0.55 * abs(math.cos(ang + ph[0])))
         elif isl.island_shape == "plateau":
-            peak = min(5.4, 9.5 * edge)
+            peak = min(5.8, 10.2 * edge)
         elif isl.island_shape == "atoll":
-            peak = 3.8 * math.sin(edge * math.pi)
+            peak = 4.2 * math.sin(edge * math.pi)
         elif isl.island_shape == "spire":
-            peak = 11.2 * (edge ** 1.7)
-        else:  # crescent
-            peak = 7.4 * edge * (0.8 + 0.35 * math.sin(ang + ph[1]))
-        peak += 0.9 * math.sin(3 * ang + ph[2]) * edge + 0.5 * math.cos(5 * ang + ph[3]) * edge
-        return max(-0.5, peak)
+            peak = 12.0 * (edge ** 1.65)
+        else:
+            peak = 7.8 * edge * (0.8 + 0.35 * math.sin(ang + ph[1]))
+        # Живые хребты и эрозия рельефа (не гладкий конус!)
+        peak += 0.95 * math.sin(3 * ang + ph[2]) * edge
+        peak += 0.55 * math.cos(5 * ang + ph[3]) * edge
+        peak += 0.32 * math.sin(9 * ang + r_norm * 6.0 + ph[4]) * (edge ** 0.7)
+        return max(-0.65, peak)
 
-    # Строим вершины колец + центр
     rings: list[list] = []
     c_y = height_at(0.0, 0.0)
-    center_v = bm.verts.new((0.0, 0.0, c_y))  # bmesh (x, z_sd, y_up)
+    center_v = bm.verts.new((0.0, 0.0, c_y))
     for ri in range(1, n_rings + 1):
         rn = ri / float(n_rings)
         ring = []
         for ai in range(n_ang):
             ang = 2.0 * math.pi * ai / n_ang
-            r_jit = 1.0 + 0.16 * math.sin(3 * ang + ph[0]) + 0.08 * math.cos(5 * ang + ph[1])
+            r_jit = 1.0 + 0.16 * math.sin(3 * ang + ph[0]) + 0.09 * math.cos(5 * ang + ph[1]) + 0.04 * math.sin(8 * ang + ph[5])
             rad = base_r * rn * r_jit
             x = math.cos(ang) * rad
             z = math.sin(ang) * rad
@@ -887,41 +936,60 @@ def build_island_sea_3d(game_dir: str, isl: IslandSpec) -> dict:
     def make_terrain_face(verts):
         f = bm.faces.new(verts)
         avg_y = sum(v.co.z for v in verts) / len(verts)
-        if avg_y < 0.75:
+        if avg_y < 0.80:
             f.material_index = 0  # песок
-        elif avg_y < 4.2:
+        elif avg_y < 4.0:
             f.material_index = 1  # зелень
         else:
-            f.material_index = 2  # скала
+            f.material_index = 2  # скалы
         for lp in f.loops:
-            lp[uv_layer].uv = (lp.vert.co.x * 0.16, lp.vert.co.y * 0.16)
+            lp[uv_layer].uv = (lp.vert.co.x * 0.22, lp.vert.co.y * 0.22)
 
-    # Центральный веер
     for ai in range(n_ang):
         na = (ai + 1) % n_ang
         make_terrain_face([center_v, rings[0][na], rings[0][ai]])
-    # Кольца
     for ri in range(n_rings - 1):
         for ai in range(n_ang):
             na = (ai + 1) % n_ang
             make_terrain_face([rings[ri][ai], rings[ri][na], rings[ri + 1][na], rings[ri + 1][ai]])
 
-    # Если на острове есть город — строим на южном берегу бухты 3D-силуэт нового города, форта и маяка!
+    # Пышные пальмовые / кипарисовые рощи СТРОГО на вершинах зелёных склонов (соразмерны домам и без утонувших пеньков!)
+    t_style = "cypress" if style in ("leag", "arma") else "palm"
+    placed_trees = 0
+    for ai in range(0, n_ang, 2):
+        ang = 2.0 * math.pi * ai / n_ang
+        # Не ставим деревья прямо в центре бухты и перед портом/фортом
+        if abs(math.atan2(math.sin(ang - math.pi / 2), math.cos(ang - math.pi / 2))) < 0.42:
+            continue
+        ri = rng.choice([4, 5, 6])
+        v_ground = rings[ri][ai].co  # (X_sd, Z_sd, Y_up)
+        tx, tz, ty = v_ground.x, v_ground.y, v_ground.z
+        if 1.05 <= ty <= 4.35:
+            add_tree(bm, tx, tz, h=rng.uniform(1.05, 1.50), mat_trunk=7, mat_leaf=8, style=t_style, base_y=ty - 0.04)
+            placed_trees += 1
+            if placed_trees % 3 == 0 and ri > 3:
+                v2 = rings[ri - 1][(ai + 1) % n_ang].co
+                if 1.05 <= v2.z <= 4.35:
+                    add_tree(bm, v2.x, v2.y, h=rng.uniform(0.95, 1.32), mat_trunk=7, mat_leaf=8, style=t_style, base_y=v2.z - 0.04)
+
+    # Портовый город, каменный мол-пристань, маяк и бастион на южном берегу бухты
     if isl.city_id:
-        # 5-7 силуэтных домов порта вдоль дуги бухты
         for idx, (hx, hz, hw, hh) in enumerate([
-            (-3.4, 9.2, 1.4, 1.1), (-1.6, 8.6, 1.6, 1.3), (0.2, 8.2, 2.0, 1.6),
-            (2.2, 8.8, 1.5, 1.2), (3.8, 9.6, 1.4, 1.1),
+            (-4.2, 9.6, 1.5, 1.2), (-2.2, 8.8, 1.7, 1.4), (0.0, 8.2, 2.2, 1.8),
+            (2.2, 8.8, 1.6, 1.3), (4.2, 9.6, 1.5, 1.2), (-1.1, 7.2, 1.6, 1.5), (1.3, 7.3, 1.5, 1.4),
         ]):
-            add_box(bm, hx, hh * 0.5 + 0.3, hz, hw, hh, 1.2, mat_idx=4, uv_scale=0.6)
-            add_cone(bm, hx, hh + 0.65, hz, hw * 0.75, 0.1, 0.7, segs=4, mat_idx=5)
-        # Каменный форт-бастион на мысу справа от входа в бухту
+            add_box(bm, hx, hh * 0.5 + 0.35, hz, hw, hh, 1.3, mat_idx=4, uv_scale=0.6)
+            add_cone(bm, hx, hh + 0.72, hz, hw * 0.76, 0.1, 0.75, segs=4, mat_idx=5)
+        # Ровный каменный портовый мол в центре бухты (без кривых торчащих деревянных свай!)
+        add_box(bm, -2.4, 0.12, 11.4, 1.05, 0.55, 3.4, mat_idx=3, uv_scale=0.45)
+        add_box(bm,  2.4, 0.12, 11.4, 1.05, 0.55, 3.4, mat_idx=3, uv_scale=0.45)
+        add_cylinder(bm, -2.4, 0.52, 12.9, 0.22, 0.45, segs=8, mat_idx=6)
+        add_cylinder(bm,  2.4, 0.52, 12.9, 0.22, 0.45, segs=8, mat_idx=6)
         if isl.fort_guns > 0:
-            add_cylinder(bm, 6.2, 1.2, 11.4, 2.4, 2.4, segs=8, mat_idx=3, uv_scale=0.4)
-            add_cylinder(bm, 6.2, 2.7, 11.4, 1.1, 1.2, segs=8, mat_idx=3, uv_scale=0.4)
-        # Маяк на левом мысу бухты
-        add_cylinder(bm, -6.4, 2.2, 11.8, 0.75, 4.4, segs=8, mat_idx=3, uv_scale=0.4)
-        add_cone(bm, -6.4, 4.85, 11.8, 0.85, 0.08, 1.1, segs=8, mat_idx=6)
+            add_cylinder(bm, 6.4, 1.2, 11.4, 2.5, 2.5, segs=10, mat_idx=3, uv_scale=0.4)
+            add_cylinder(bm, 6.4, 2.8, 11.4, 1.2, 1.3, segs=10, mat_idx=3, uv_scale=0.4)
+        add_cylinder(bm, -6.5, 2.3, 11.8, 0.78, 4.6, segs=10, mat_idx=3, uv_scale=0.4)
+        add_cone(bm, -6.5, 5.05, 11.8, 0.88, 0.08, 1.15, segs=10, mat_idx=6)
 
     if isl.island_shape == "volcano":
         add_cylinder(bm, 0.0, c_y + 0.25, 0.0, 2.4, 0.4, segs=10, mat_idx=6)
@@ -935,6 +1003,19 @@ def build_island_sea_3d(game_dir: str, isl: IslandSpec) -> dict:
         sun_col=(0.66, 0.62, 0.54),
     )
     bm.free()
+
+    # ХУДОЖЕСТВЕННЫЕ CC0 ФОТОСКАНЫ СКАЛ И УТЁСОВ (POLY HAVEN) — чисто обрамляют бухту без клиппинга с фортом!
+    from blender_cc0_props import stamp_prop
+    # 2 мощных скальных утёса-мыса по флангам бухты (свободно отодвинуты от форта и маяка!)
+    stamp_prop(tris, "cliff2", -12.6, -0.55, 10.6, scale=(9.2, 7.6, 9.2), rot_y=0.55)
+    stamp_prop(tris, "cliff2",  12.8, -0.55, 10.4, scale=(9.2, 7.6, 9.2), rot_y=-0.75)
+    # 2 больших скальных массива на флангах и за горой острова
+    stamp_prop(tris, "cliff1", -16.0, -0.45, -3.5, scale=(14.0, 11.0, 14.0), rot_y=1.4)
+    stamp_prop(tris, "cliff1",  16.0, -0.45, -4.0, scale=(14.0, 11.0, 14.0), rot_y=-1.2)
+    # 4 прибрежных рифа/камня у береговой линии
+    for r_ang in (0.12, 2.98, 4.10, 5.35):
+        rr = base_r * 0.88
+        stamp_prop(tris, "rock", math.cos(r_ang) * rr, -0.45, math.sin(r_ang) * rr, scale=(5.8, 4.2, 5.8), rot_y=r_ang)
 
     texs, meshes = merge_meshes_by_texture(tris, max_verts_per_mesh=6500)
     out_p = os.path.join(game_dir, "RESOURCE", "MODELS", f"{isl.id}.cff")
