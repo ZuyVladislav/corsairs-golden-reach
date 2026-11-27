@@ -98,49 +98,59 @@ def main() -> int:
     ui_art = ROOT_DIR / "Assets" / "art-golden-reach-ui.jpg"
 
     # 1. 45 высокодетализированных 512px 3D-текстур (.tf) из AI-мастер-текстур
-    _run_step("1/9 Генерация 45 512px 3D-текстур (.tf)", [py, str(SCRIPT_DIR / "tex_procedural.py"), str(target)])
+    _run_step("1/11 Генерация 45 512px 3D-текстур (.tf)", [py, str(SCRIPT_DIR / "tex_procedural.py"), str(target)])
 
-    # 2. Карта 1200x900 (оригинальный стабильный MAP.dll + 26 новых островов + паруса/флаги 4 сил)
-    _run_step("2/9 Карта 1200x900, MAP.dll и 26 островов", [py, str(SCRIPT_DIR / "map_engine.py"), str(target), "--1200"])
+    # 2. Карта 1200x900 (оригинальный стабильный MAP.dll + 26 новых островов + паруса/флаги 4 сил + DESC фортов)
+    _run_step("2/11 Карта 1200x900, MAP.dll и 26 островов", [py, str(SCRIPT_DIR / "map_engine.py"), str(target), "--1200"])
 
-    # 3. 3D-мир в Blender (26 островов, 22 города, 9 Dead-городов, 17 интерьеров)
-    _run_step("3/9 Компиляция 3D-мира в Blender 4.5.9", [
+    # 3. 6 новых классов кораблей (Ships.idf, карточки 231x193, .nme/.txt, DESC, 512px текстуры корпусов/палуб и Fortus, верфи .sht)
+    _run_step("3/11 Новые 6 классов кораблей, текстуры корпусов и верфи", [
+        py, str(SCRIPT_DIR / "ships_engine.py"), str(base), str(target),
+    ])
+
+    # 4. 3D-мир в Blender (26 островов, 22 города, 9 Dead-городов, 17 интерьеров)
+    _run_step("4/11 Компиляция 3D-мира в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_world_gen.py"), "--", str(target),
     ])
 
-    # 4. 25 3D-персонажей в Blender (Николас, Корвин Вейл, лидеры и стража 4 сил)
-    _run_step("4/9 Компиляция 25 3D-персонажей в Blender 4.5.9", [
+    # 5. 6 новых 3D-кораблей и 4 новых 3D-форта держав в Blender 4.5.9
+    _run_step("5/11 Компиляция 6 новых 3D-кораблей и 4 3D-фортов в Blender 4.5.9", [
+        str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_ships_forts_gen.py"), "--", str(base), str(target),
+    ])
+
+    # 6. 25 3D-персонажей в Blender (Николас, Корвин Вейл, лидеры и стража 4 сил)
+    _run_step("6/11 Компиляция 25 3D-персонажей в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_char_gen.py"), "--", str(base), str(target),
     ])
 
-    # 5. Перерисовка лиц/мундиров, 20 флажков на карте, новое Меню с подсказками и UI
-    _run_step("5/9 Текстуры персонажей, анимированные флажки и UI", [
+    # 7. Перерисовка лиц/мундиров, 20 флажков на карте, новое Меню с подсказками и UI
+    _run_step("7/11 Текстуры персонажей, анимированные флажки и UI", [
         py, str(SCRIPT_DIR / "char_textures.py"), str(target), str(menu_art), str(ui_art),
     ])
 
-    # 6. Полная сюжетная кампания «Золотой Предел»
-    _run_step("6/9 Сборка сюжета «Золотой Предел»", [
+    # 8. Полная сюжетная кампания «Золотой Предел»
+    _run_step("8/11 Сборка сюжета «Золотой Предел»", [
         py, str(SCRIPT_DIR / "story_builder.py"), str(base), str(target),
     ])
 
-    # 7. Встроенное сюжетное видео-интро (logo1.avi + logo2.avi: что было после 1-й части -> 2-я часть!)
+    # 9. Встроенное сюжетное видео-интро (logo1.avi + logo2.avi: что было после 1-й части -> 2-я часть!)
     if not args.skip_video:
-        _run_step("7/9 Сборка встроенных сюжетных видеороликов (Cinepak AVI)", [
+        _run_step("9/11 Сборка встроенных сюжетных видеороликов (Cinepak AVI)", [
             py, str(SCRIPT_DIR / "intro_video_gen.py"), str(base), str(target),
         ])
 
-    # 8. Управление WASD + M(Карта) + крупный чёткий UI (800x600) + FullHD 4xMSAA 16xAF dgVoodoo2
+    # 10. Управление WASD + M(Карта) + крупный чёткий UI (800x600) + FullHD 4xMSAA 16xAF dgVoodoo2
     ui_cmd = [py, str(SCRIPT_DIR / "controls_ui_patch.py"), str(target)]
     if args.windowed:
         ui_cmd.append("--windowed")
-    _run_step("8/9 Управление WASD, крупный UI и оптимизация dgVoodoo2", ui_cmd)
+    _run_step("10/11 Управление WASD, крупный UI и оптимизация dgVoodoo2", ui_cmd)
 
-    # 9. Строгая статическая валидация
+    # 11. Строгая статическая валидация
     (target / "RESOURCE" / "SAVES").mkdir(parents=True, exist_ok=True)
     trace = target / "trace.log"
     if trace.is_file():
         trace.unlink()
-    _run_step("9/9 Строгий статический аудит кампании", [
+    _run_step("11/11 Строгий статический аудит кампании", [
         py, str(SCRIPT_DIR / "verify_story.py"), str(base), str(target),
     ])
 

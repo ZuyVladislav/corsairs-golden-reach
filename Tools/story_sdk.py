@@ -65,6 +65,23 @@ SHIP_DONORS = {
     "warship": "Arabella.shp",       # I класс (12000 HP, 425 crew)
     "battleship": "123.shp",         # I класс (14000 HP, 540 crew)
     "manowar": "Foch.shp",           # I класс (18000 HP, 800 crew)
+    # 6 новых 3D-классов «Золотой Предел» (донор .shp с теми же пушками/слотами + подмена filename и ТТХ!)
+    "gr_zlatokryl": "Disparo.shp",   # VI класс (1050 HP, 55 crew) — Златокрылый Шлюп
+    "gr_xebec": "Boulogne.shp",      # IV класс (3400 HP, 195 crew) — Шебека Туманов
+    "gr_clipper": "Avenger.shp",     # III класс (7400 HP, 290 crew) — Клипер Синдиката
+    "gr_frigate": "Anaga.shp",       # II класс (9600 HP, 360 crew) — Фрегат Лиги Маяков
+    "gr_ironclad": "Aspirare.shp",   # I класс (16800 HP, 480 crew) — Броненосный Галеон Армады
+    "gr_flagship": "Foch.shp",       # I класс (22000 HP, 850 crew) — Архифлагман Предела
+}
+
+NEW_SHIP_STATS: dict[str, tuple[int, int, int]] = {
+    # class_id: (hp_max, crew_max, crew_min)
+    "gr_zlatokryl": (1050, 55, 15),
+    "gr_xebec": (3400, 195, 38),
+    "gr_clipper": (7400, 290, 55),
+    "gr_frigate": (9600, 360, 70),
+    "gr_ironclad": (16800, 480, 95),
+    "gr_flagship": (22000, 850, 180),
 }
 
 
@@ -385,12 +402,13 @@ class GoldenReachStoryBuilder:
         self.files[rel_dir / f"{stem}.nme"] = ru_name.encode(CP)
         self.files[rel_dir / f"{stem}.txt"] = ru_desc.encode(CP)
 
-    def rename_start_ship(self, ru_name: str) -> None:
+    def rename_start_ship(self, ru_name: str, ship_class: str | None = None) -> None:
         clean = sanitize_text(ru_name)
         enc = clean.encode(CP)
         if len(enc) >= 32:
             raise ValueError(f"Имя стартового корабля >= 32 байт: {clean!r}")
         self.start_ship_name = clean
+        self.start_ship_class = ship_class.lower() if ship_class else None
 
     def add_ship(
         self,
@@ -401,9 +419,13 @@ class GoldenReachStoryBuilder:
         crew: int | None = None,
     ) -> str:
         ship_name = sanitize_text(ship_name)
-        raw = bytearray(self._get_ship_donor(ship_class))
+        key = ship_class.lower()
+        raw = bytearray(self._get_ship_donor(key))
         assert len(raw) == 792
         hp_max, hp_cur, _, crew_max, crew_min, crew_cur, _ = struct.unpack_from("<IIfIIIf", raw, 0x48)
+        if key in NEW_SHIP_STATS:
+            hp_max, crew_max, crew_min = NEW_SHIP_STATS[key]
+            raw[40:72] = key.encode("ascii").ljust(32, b"\0")
         target_hp = hp_max if hull is None else max(100, min(hp_max, hull))
         target_crew = crew_max if crew is None else max(crew_min, min(crew_max, crew))
         enc_name = ship_name.encode(CP)
@@ -684,11 +706,11 @@ class GoldenReachStoryBuilder:
 
         credits_src = resolve_ci(self.src, "TEXTS/RUSSIAN/INI/credits.ini")
         credits_txt = (
-            "КОРСАРЫ: ЗОЛОТОЙ ПРЕДЕЛ\r\n\r\n"
+            "КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ\r\n\r\n"
             "Полная пересборка мира на движке Storm 1.0\r\n\r\n"
-            "26 новых 3D-островов и 22 новых 3D-города\r\n"
+            "26 новых 3D-островов, 22 новых 3D-города и 4 новых 3D-форта\r\n"
+            "6 новых классов 3D-кораблей с 512px текстурами корпусов\r\n"
             "17 новых 3D-интерьеров и 25 обновленных 3D-героев\r\n"
-            "Расширенная карта мира 1440x1080\r\n"
             "4 новые морские державы и путь Пятого Флага\r\n"
             "30 сюжетных миссий, 24 контракта и 5 концовок\r\n\r\n"
             "Движок: Sea Dogs 1.061 (Storm 1.0)\r\n"
@@ -732,10 +754,22 @@ class GoldenReachStoryBuilder:
                 raw[0x308:0x328] = enc_dlg.ljust(32, b"\0")
             self.files[src_mtx.relative_to(self.src)] = bytes(raw)
 
-        # 5. Переименование стартового корабля Principio.shp
+        # 5. Переименование и апгрейд стартового корабля Principio.shp (новый 3D-класс gr_zlatokryl!)
         if self.start_ship_name:
             src_shp = resolve_ci(self.src, "SHIPS/Principio.shp")
-            raw = bytearray(src_shp.read_bytes())
+            if getattr(self, "start_ship_class", None) and self.start_ship_class in NEW_SHIP_STATS:
+                key = self.start_ship_class
+                raw = bytearray(self._get_ship_donor(key))
+                hp_max, crew_max, crew_min = NEW_SHIP_STATS[key]
+                raw[40:72] = key.encode("ascii").ljust(32, b"\0")
+                cur_crew = min(crew_max, max(crew_min, 45))
+                struct.pack_into(
+                    "<IIfIIIf", raw, 0x48,
+                    hp_max, hp_max, 1.0,
+                    crew_max, crew_min, cur_crew, cur_crew / crew_max,
+                )
+            else:
+                raw = bytearray(src_shp.read_bytes())
             raw[8:40] = self.start_ship_name.encode(CP).ljust(32, b"\0")
             self.files[src_shp.relative_to(self.src)] = bytes(raw)
 

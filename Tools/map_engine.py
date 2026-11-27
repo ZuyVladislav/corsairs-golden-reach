@@ -520,13 +520,20 @@ def _generate_island_dlm_dlt(isl: IslandSpec, dlm_path: str, dlt_path: str, base
 
 
 def _generate_island_def(isl: IslandSpec, base_desc: str, desc_dir: str) -> None:
-    """Создаёт DESC/<id>.def, указывая на нашу новую 3D-модель острова <id>.cff и сохраняя фортовые/портовые слоты."""
+    """Создаёт DESC/<id>.def, указывая на нашу новую 3D-модель острова <id>.cff и фирменный 3D-форт державы!"""
     # Берём за основу проверенный Highrock.def (с фортом) или Aliando2.def (без форта)
     tmpl_name = "Highrock.def" if isl.fort_guns > 0 else "Aliando2.def"
     data = bytearray(open(os.path.join(base_desc, tmpl_name), "rb").read())
     # В DEF: Count (4b), далее записи по 296 байт; в записи 0 (Class=200 Model) по смещению 4 + 12 = 16 лежит FileName[256]
     cff_name = f"{isl.id}.cff".encode("cp1251")[:255].ljust(256, b"\x00")
     data[16 : 16 + 256] = cff_name
+    # Для фортовых островов в слоте [24] подменяем HighrockFORT.cff на новый 3D-форт державы!
+    if isl.fort_guns > 0:
+        fort_style = isl.arch_style if isl.arch_style in ("synd", "leag", "arma", "mist") else "mist"
+        fort_cff = f"GR_Fort_{fort_style}.cff".encode("cp1251")[:255].ljust(256, b"\x00")
+        slot24_off = 4 + 24 * 296 + 12
+        if slot24_off + 256 <= len(data):
+            data[slot24_off : slot24_off + 256] = fort_cff
     open(os.path.join(desc_dir, f"{isl.id}.def"), "wb").write(data)
 
 

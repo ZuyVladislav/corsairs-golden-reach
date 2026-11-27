@@ -48,7 +48,7 @@ RETIRED_STOCK_NPCS = [
 
 def _setup_items_and_stock_cast(c: GoldenReachStoryBuilder) -> dict:
     """Переименовываем артефакты, стартовый корабль, всех правителей, трактирщиков, торговцев и верфи."""
-    c.rename_start_ship("Златокрыл")
+    c.rename_start_ship("Златокрыл", ship_class="gr_zlatokryl")
 
     # 1. Новые названия артефактов и документов Золотого Предела
     items = [
@@ -367,11 +367,11 @@ def _setup_items_and_stock_cast(c: GoldenReachStoryBuilder) -> dict:
 
     # 8. Особые наградные флагманы I-III класса для игрока!
     c.add_ship("GR_Ship_Corvette", "Стрела Предела",   "corvette",   hull=6500,  crew=280)
-    c.add_ship("GR_Ship_Synd",     "Золотой Соверен",  "battleship", hull=14000, crew=540)
-    c.add_ship("GR_Ship_Leag",     "Свет Фароса",      "warship",    hull=12000, crew=425)
-    c.add_ship("GR_Ship_Arma",     "Вулкан Армады",    "battleship", hull=14000, crew=540)
-    c.add_ship("GR_Ship_Mist",     "Хозяин Туманов",   "warship",    hull=12000, crew=425)
-    c.add_ship("GR_Ship_Fifth",    "Владыка Предела",  "manowar",    hull=18000, crew=800)
+    c.add_ship("GR_Ship_Synd",     "Золотой Соверен",  "gr_clipper",  hull=7400,  crew=290)
+    c.add_ship("GR_Ship_Leag",     "Свет Фароса",      "gr_frigate",  hull=9600,  crew=360)
+    c.add_ship("GR_Ship_Arma",     "Вулкан Армады",    "gr_ironclad", hull=16800, crew=480)
+    c.add_ship("GR_Ship_Mist",     "Хозяин Туманов",   "gr_xebec",    hull=3400,  crew=195)
+    c.add_ship("GR_Ship_Fifth",    "Владыка Предела",  "gr_flagship", hull=22000, crew=850)
 
     return d
 
@@ -1044,10 +1044,10 @@ def _build_side_contracts(c: GoldenReachStoryBuilder, d: dict) -> None:
         ("GR_S08", "Охотник Белой Бухты",              d["tav_Bruyant Nemours"],      "Omory",        "Лоран Гром",       "Белая Акула",    "abrig",    2000, 120,2000, 420),
         ("GR_S09", "Дезертир Бастиона Вулкан",         d["tav_Salvadore Engano"],     "avilia",       "Рауль Пепел",      "Огненный Хвост", "pinas",    2600, 155,2600, 520),
         ("GR_S10", "Капер пролива Сан-Ферро",          d["tav_Arnau Manlleu"],        "Ballena",      "Мануэль Коготь",   "Черный Молот",   "caravel",  2900, 175,2800, 560),
-        ("GR_S11", "Корсар Кальдеры Железа",           d["tav_GR_Caldera"],           "GR_Caldera",   "Томас Клык",       "Лавовый Ветер",  "fgaleon",  3400, 195,3200, 620),
-        ("GR_S12", "Предатель Приюта Туманов",         d["tav_Francis Dullarse"],     "Gray Sails",   "Билли Крыса",      "Гнилой Трюм",    "abrig",    2200, 135,2300, 480),
-        ("GR_S13", "Соперник из Бухты Обломков",       d["tav_GR_Wreckbay"],          "GR_Wreckbay",  "Спайк Якорь",      "Обломок Судьбы", "pinas",    2500, 150,2500, 500),
-        ("GR_S14", "Призрак Черной Лагуны",            d["tav_GR_Blackreef"],         "GR_Blackreef", "Хьюго Туман",      "Ночная Волна",   "corvette", 5200, 225,4200, 820),
+        ("GR_S11", "Корсар Кальдеры Железа",           d["tav_GR_Caldera"],           "GR_Caldera",   "Томас Клык",       "Лавовый Ветер",  "gr_ironclad", 9000,  260,3800, 720),
+        ("GR_S12", "Предатель Приюта Туманов",         d["tav_Francis Dullarse"],     "Gray Sails",   "Билли Крыса",      "Гнилой Трюм",    "gr_xebec",    2900,  150,2400, 500),
+        ("GR_S13", "Соперник из Бухты Обломков",       d["tav_GR_Wreckbay"],          "GR_Wreckbay",  "Спайк Якорь",      "Обломок Судьбы", "gr_xebec",    3200,  170,2700, 540),
+        ("GR_S14", "Призрак Черной Лагуны",            d["tav_GR_Blackreef"],         "GR_Blackreef", "Хьюго Туман",      "Ночная Волна",   "gr_clipper",  6200,  240,4500, 880),
     ]
     for sid, title, gdlg, isl, cap_nm, shp_nm, shp_cls, hull, crew, gold, xp in combat_sides:
         epid = f"{sid}_Boss"

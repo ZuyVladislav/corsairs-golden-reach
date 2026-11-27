@@ -145,7 +145,16 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
                     missing_3d.append(f"MODELS/{isl.city_id}.cff")
                 if not (res_dir / "WORLDS" / "locations" / f"{isl.city_id}.loc").is_file():
                     missing_3d.append(f"WORLDS/locations/{isl.city_id}.loc")
-        for req in ("MODELS/Beltrophouse.cff", "MODELS/Grot.cff", "MODELS/CHARACTERS/Hero.cff", "MODELS/CHARACTERS/Beltrop.cff"):
+        for req in (
+            "MODELS/Beltrophouse.cff", "MODELS/Grot.cff",
+            "MODELS/CHARACTERS/Hero.cff", "MODELS/CHARACTERS/Beltrop.cff",
+            "MODELS/GR_Fort_synd.cff", "MODELS/GR_Fort_leag.cff", "MODELS/GR_Fort_arma.cff", "MODELS/GR_Fort_mist.cff",
+            "MODELS/gr_zlatokryl.cff", "MODELS/gr_clipper.cff", "MODELS/gr_frigate.cff",
+            "MODELS/gr_ironclad.cff", "MODELS/gr_xebec.cff", "MODELS/gr_flagship.cff",
+            "DESC/gr_zlatokryl.def", "DESC/gr_clipper.def", "DESC/gr_frigate.def",
+            "DESC/gr_ironclad.def", "DESC/gr_xebec.def", "DESC/gr_flagship.def",
+            "IMAGES/GOODS/SHIPS/gr_zlatokryl_lg.tga", "IMAGES/GOODS/SHIPS/gr_flagship_lg.tga",
+        ):
             if not (res_dir / req).is_file():
                 missing_3d.append(req)
     if missing_3d:
