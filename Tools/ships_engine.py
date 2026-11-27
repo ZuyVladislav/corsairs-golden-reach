@@ -86,12 +86,12 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         art_file="gr_zlatokryl.jpg",
         name_cat="1",
         ship_class=6,
-        en_type="Goldenwing Sloop",
-        ru_name="Златокрылый Шлюп",
+        en_type="Goldenwing Schooner",
+        ru_name="Златокрылый Шхунер",
         ru_desc=(
-            "Быстроходный корсарский шлюп новой постройки с бирюзово-золотым бортом, "
-            "резной крылатой носовой фигурой и усиленной тиковой палубой. Превосходит "
-            "обычные пинки и шлюпы в скорости, маневренности и прочности корпуса."
+            "Стремительный балтиморский клипер-шхунер новой постройки с бирюзово-золотым "
+            "корпусом, большими золотыми крыльями на носу и панорамной капитанской рубкой. "
+            "Превосходит обычные шлюпы в скорости, маневренности и прочности корпуса."
         ),
         capacity=650, maxcrew=55, mincrew=15, length=18,
         speedrate="11.2", turnrate=56, hitpoint=1050, draft="5,7", damagemin=350,
@@ -132,12 +132,12 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         art_file="gr_frigate.jpg",
         name_cat="1",
         ship_class=2,
-        en_type="Beacon League Frigate",
-        ru_name="Фрегат Лиги Маяков",
+        en_type="Beacon League Galleass",
+        ru_name="Галеас Лиги Маяков",
         ru_desc=(
-            "Парадный линейный фрегат Лиги Маяков с бело-лазурным корпусом, серебряным "
-            "грифоном на носу и тремя высокими маячными фонарями на корме. Сочетает "
-            "тяжелую батарею фрегата с отличной мореходностью в штормовых проливах."
+            "Античный бело-лазурный военный галеас Лиги Маяков с высоким полубаком, "
+            "серебряным грифоном на носу, круглой колоннадой и башней-маяком с огнем "
+            "на корме. Сочетает тяжелую батарею фрегата с отличной мореходностью."
         ),
         capacity=2400, maxcrew=360, mincrew=70, length=46,
         speedrate="12.2", turnrate=36, hitpoint=9600, draft="14,17", damagemin=3200,
@@ -155,12 +155,12 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         art_file="gr_ironclad.jpg",
         name_cat="1",
         ship_class=1,
-        en_type="Armada Ironclad Galleon",
-        ru_name="Броненосный Галеон Армады",
+        en_type="Armada Ironclad Dreadnought",
+        ru_name="Броненосный Дредноут",
         ru_desc=(
-            "Тяжелая плавучая крепость Железной Армады, закованная в черные стальные плиты "
-            "с носовым шипастым тараном и багровыми пушечными портами. Неспешен на поворотах, "
-            "но выдерживает чудовищный огонь фортов и эскадр."
+            "Тяжелая стальная крепость Железной Армады с наклонным клёпаным бронеказематом, "
+            "гигантским носовым тараном и кормовой цитаделью с двумя башнями-барбетами. "
+            "Неспешен на поворотах, но выдерживает чудовищный огонь фортов и эскадр."
         ),
         capacity=3800, maxcrew=480, mincrew=95, length=38,
         speedrate="8.2", turnrate=22, hitpoint=16800, draft="14,18", damagemin=4800,
@@ -384,9 +384,34 @@ def build_new_ship_textures_and_cards(base_game: Path, target_game: Path) -> dic
 
     hull_master = _load_master_tex("master_hull_wood.jpg", 512)
     deck_master = _load_master_tex("master_deck_planks.jpg", 512)
+    armor_master = _load_master_tex("master_ironclad_armor.jpg", 512)
+    baroque_master = _load_master_tex("master_baroque_gold_hull.jpg", 512)
     stone_master = _load_master_tex("master_stone.jpg", 512)
     cobble_master = _load_master_tex("master_cobble.jpg", 512)
     roof_master = _load_master_tex("master_roof.jpg", 512)
+
+    # 0. Специализированные 512x512 бесшовные текстуры для наших 6 ПОЛНОСТЬЮ НОВЫХ 3D-корпусов с нуля!
+    if deck_master is not None:
+        write_tf(str(tgt_tex / "gr_ship_deck.tf"), Image.fromarray(deck_master.astype(np.uint8), "RGB"), has_alpha=False)
+    if armor_master is not None:
+        im_arm = Image.fromarray(armor_master.astype(np.uint8), "RGB")
+        write_tf(str(tgt_tex / "gr_hull_ironclad.tf"), im_arm, has_alpha=False)
+        # Тёмная стальная палуба броненосца (чуть приглушённый металлический тон без красной полосы)
+        arr_di = np.clip(armor_master * np.array([0.62, 0.66, 0.72]), 0, 255).astype(np.uint8)
+        write_tf(str(tgt_tex / "gr_ship_deck_iron.tf"), Image.fromarray(arr_di, "RGB"), has_alpha=False)
+    if baroque_master is not None:
+        write_tf(str(tgt_tex / "gr_hull_flagship.tf"), Image.fromarray(baroque_master.astype(np.uint8), "RGB"), has_alpha=False)
+    if hull_master is not None:
+        im_hm = Image.fromarray(hull_master.astype(np.uint8), "RGB")
+        # Изумрудно-бирюзовый борт Синдиката и Златокрыла
+        im_sy = _blend_wood_and_tint(im_hm, None, (18, 128, 114), tint_strength=0.76, wood_detail=0.0)
+        write_tf(str(tgt_tex / "gr_hull_synd.tf"), im_sy, has_alpha=False)
+        # Королевский лазурный борт Лиги Маяков
+        im_le = _blend_wood_and_tint(im_hm, None, (32, 86, 174), tint_strength=0.78, wood_detail=0.0)
+        write_tf(str(tgt_tex / "gr_hull_leag.tf"), im_le, has_alpha=False)
+        # Угольно-смоляной борт Братства Туманов
+        im_mi = _blend_wood_and_tint(im_hm, None, (42, 34, 38), tint_strength=0.80, wood_detail=0.0)
+        write_tf(str(tgt_tex / "gr_hull_mist.tf"), im_mi, has_alpha=False)
 
     # Помощник поиска .tf без учёта регистра
     base_tf_map = {f.name.lower(): f for f in base_tex.iterdir() if f.is_file() and f.suffix.lower() == ".tf"}
