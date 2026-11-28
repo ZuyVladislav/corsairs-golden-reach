@@ -735,6 +735,33 @@ def main():
         ("Dama.cff",          "gr_hat_synd.tga",    "none",     "none",    False, False, False),
         ("Devka.cff",         "gr_hat_merch.tga",   "none",     "none",    False, False, False),
         ("Devka1.cff",        "gr_hat_merch.tga",   "none",     "none",    False, False, False),
+        ("Devka3.cff",        "gr_hat_merch.tga",   "none",     "none",    False, False, False),
+        # Добиваем оставшиеся 24 человеческих модели до 100% охвата всех 82 людей в игре!
+        ("Citizen7.cff",      "gr_hat_civil.tga",   "beret",    "none",    False, False, False),
+        ("Citizen8.cff",      "gr_hat_civil.tga",   "broad",    "none",    False, False, False),
+        ("oldwoman.cff",      "gr_hat_civil.tga",   "none",     "none",    False, False, False),
+        ("oldwoman2.cff",     "gr_hat_civil.tga",   "none",     "none",    False, False, False),
+        ("priest1.cff",       "gr_hat_leag.tga",    "none",     "noble",   False, True,  False),
+        ("priest2.cff",       "gr_hat_arma.tga",    "none",     "noble",   False, True,  False),
+        ("vedma.cff",         "gr_hat_mist.tga",    "none",     "none",    False, True,  False),
+        ("doc.cff",           "gr_hat_merch.tga",   "broad",    "noble",   False, False, False),
+        ("Dubinin.cff",       "gr_hat_synd.tga",    "tricorne", "captain", True,  False, False),
+        ("hero_fk.cff",       "gr_hat_nicolas.tga", "tricorne", "captain", True,  False, True),
+        ("Pirat7_leaf.cff",   "gr_hat_mist.tga",    "broad",    "none",    False, False, False),
+        # Все 13 сидящих/отдыхающих в тавернах персонажей (*_dr.cff) — больше никаких угловатых кукол за столами!
+        ("citizen_dr.cff",    "gr_hat_civil.tga",   "beret",    "none",    False, False, False),
+        ("citizen1_dr.cff",   "gr_hat_civil.tga",   "none",     "none",    False, False, False),
+        ("negociant1_dr.cff", "gr_hat_merch.tga",   "beret",    "none",    False, False, False),
+        ("negotiant3_dr.cff", "gr_hat_merch.tga",   "broad",    "none",    False, False, False),
+        ("negotiant4_dr.cff", "gr_hat_merch.tga",   "none",     "none",    False, False, False),
+        ("pirat_dr.cff",      "gr_hat_mist.tga",    "broad",    "none",    False, False, False),
+        ("pirat1_dr.cff",     "gr_hat_mist.tga",    "beret",    "none",    False, False, False),
+        ("soldiereng_dr.cff", "gr_hat_synd.tga",    "tricorne", "none",    True,  False, False),
+        ("soldiereng1_dr.cff","gr_hat_synd.tga",    "tricorne", "none",    True,  False, False),
+        ("soldierfra_dr.cff", "gr_hat_leag.tga",    "tricorne", "none",    True,  False, False),
+        ("soldierfra1_dr.cff","gr_hat_leag.tga",    "tricorne", "none",    True,  False, False),
+        ("soldierspa_dr.cff", "gr_hat_arma.tga",    "morion",   "none",    True,  False, False),
+        ("soldierspa1_dr.cff","gr_hat_arma.tga",    "morion",   "none",    True,  False, False),
     ]
     done = 0
     for cff_n, htex, hstyle, ostyle, ep, cl, rpt in plan:

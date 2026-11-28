@@ -20,8 +20,31 @@ if SCRIPT_DIR not in sys.path:
 import bpy
 import bmesh
 from mathutils import Vector, Matrix
+from mathutils.bvhtree import BVHTree
 
 from cff_codec import CffMesh, CffModel, merge_meshes_by_texture, read_cff, write_cff
+
+
+def _fibonacci_hemisphere(n: int = 24) -> list[tuple[float, float, float]]:
+    """Равномерные направления на единичной полусфере для Raytraced Ambient Occlusion."""
+    dirs = []
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    for i in range(n):
+        z = 0.14 + 0.84 * (i + 0.5) / n
+        r = math.sqrt(max(0.0, 1.0 - z * z))
+        theta = golden * i
+        dirs.append((math.cos(theta) * r, math.sin(theta) * r, z))
+    return dirs
+
+
+_AO_HEMI_DIRS = _fibonacci_hemisphere(24)
+
+
+def _tangent_basis(n: Vector) -> tuple[Vector, Vector]:
+    up = Vector((0.0, 0.0, 1.0)) if abs(n.z) < 0.92 else Vector((1.0, 0.0, 0.0))
+    t = n.cross(up).normalized()
+    b = n.cross(t).normalized()
+    return t, b
 
 
 # --- Утилиты конверсии Blender (X right, Y forward, Z up) <-> Sea Dogs (X right, Y up, Z depth) ---
@@ -161,31 +184,115 @@ def bmesh_to_cff_tris(
     sun_dir=None,
     sun_col=(0.62, 0.58, 0.48),
     flip_winding: bool = False,
+    bake_ao: bool = True,
 ) -> dict[str, list]:
-    """Триангулирует bmesh и переводит из Blender (x, z_sd, y_sd) в Sea Dogs (x, y_up, z)."""
+    """Триангулирует bmesh и переводит из Blender (x, z_sd, y_sd) в Sea Dogs (x, y_up, z).
+    При bake_ao=True выполняет адаптивное подразделение крупных граней и запекает
+    24-лучевой Raytraced Ambient Occlusion + мягкие солнечные тени через BVHTree!"""
+    is_outdoor = sun_dir is not None
+    limit_xy = 14.5 if is_outdoor else 6.0
+
+    if bake_ao and len(bm.faces) > 8:
+        max_edge = 1.05 if is_outdoor else 0.42
+        for _ in range(5):
+            long_edges = []
+            for e in bm.edges:
+                if e.calc_length() <= max_edge:
+                    continue
+                mid = (e.verts[0].co + e.verts[1].co) * 0.5
+                if abs(mid.x) <= limit_xy and abs(mid.y) <= limit_xy and mid.z <= (6.0 if is_outdoor else 3.5):
+                    long_edges.append(e)
+            if not long_edges:
+                break
+            bmesh.ops.subdivide_edges(bm, edges=long_edges, cuts=1, use_grid_fill=True)
+
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     bm.normal_update()
     uv_layer = bm.loops.layers.uv.verify()
     tris_by_tex: dict[str, list] = {}
 
+    bvh = BVHTree.FromBMesh(bm) if (bake_ao and len(bm.faces) > 8) else None
+    ao_radius = 2.6 if is_outdoor else 1.25
+    ao_strength = 0.62 if is_outdoor else 0.68
+    sun_bl = None
+    sun_offsets: list[Vector] = []
+    if bvh is not None and sun_dir is not None:
+        sun_bl = Vector((sun_dir[0], sun_dir[2], sun_dir[1])).normalized()
+        st, sb = _tangent_basis(sun_bl)
+        sun_offsets = [
+            sun_bl,
+            (sun_bl + st * 0.06).normalized(),
+            (sun_bl - st * 0.06).normalized(),
+            (sun_bl + sb * 0.06).normalized(),
+            (sun_bl - sb * 0.06).normalized(),
+        ]
+    ao_cache: dict[tuple[int, int, int, int, int, int], tuple[float, float]] = {}
+
     for f in bm.faces:
         if len(f.loops) != 3:
             continue
         tname = tex_names[f.material_index % len(tex_names)]
-        # Из Blender (x, y=z_sd, z=y_up) в SD (x, y_up, z_sd):
-        # Swap Y и Z меняет ориентацию пространства! Чтобы нормаль в SD (cross(p1-p0, p2-p0))
-        # совпадала с нормалью bmesh, переворачиваем порядок (l0, l2, l1)!
         loops = [f.loops[0], f.loops[1], f.loops[2]] if flip_winding else [f.loops[0], f.loops[2], f.loops[1]]
         pts = []
-        n_bl = f.normal
+        n_bl = (-f.normal) if flip_winding else f.normal
+        if n_bl.length < 1e-6:
+            continue
+        n_bl = n_bl.normalized()
         n_sd = (n_bl.x, n_bl.z, n_bl.y)
-        if flip_winding:
-            n_sd = (-n_sd[0], -n_sd[1], -n_sd[2])
+
         for lp in loops:
             co = lp.vert.co
             psd = (co.x, co.z, co.y)
             uv = lp[uv_layer].uv
-            rgb = bake_vertex_lighting(psd, n_sd, lights, ambient=ambient, sun_dir=sun_dir, sun_col=sun_col)
+            if bvh is not None and abs(co.x) <= limit_xy + 1.5 and abs(co.y) <= limit_xy + 1.5:
+                key = (
+                    int(round(co.x * 50)), int(round(co.y * 50)), int(round(co.z * 50)),
+                    int(round(n_bl.x * 10)), int(round(n_bl.y * 10)), int(round(n_bl.z * 10)),
+                )
+                cached = ao_cache.get(key)
+                if cached is None:
+                    origin = co + n_bl * 0.025
+                    t_vec, b_vec = _tangent_basis(n_bl)
+                    occ = 0.0
+                    for dx, dy, dz in _AO_HEMI_DIRS:
+                        rdir = t_vec * dx + b_vec * dy + n_bl * dz
+                        hit_loc, _, _, hit_dist = bvh.ray_cast(origin, rdir, ao_radius)
+                        if hit_loc is not None:
+                            occ += (1.0 - hit_dist / ao_radius) ** 0.75
+                    ao_vis = max(0.0, 1.0 - (occ / len(_AO_HEMI_DIRS)) * 1.45)
+
+                    sun_vis = 1.0
+                    if sun_bl is not None:
+                        if n_bl.dot(sun_bl) > 0.05:
+                            lit_rays = 0
+                            for sdir in sun_offsets:
+                                hloc, _, _, _ = bvh.ray_cast(origin, sdir, 24.0)
+                                if hloc is None:
+                                    lit_rays += 1
+                            sun_vis = lit_rays / float(len(sun_offsets))
+                        else:
+                            sun_vis = 0.0
+                    cached = (ao_vis, sun_vis)
+                    ao_cache[key] = cached
+                ao_vis, sun_vis = cached
+
+                ao_mul = (1.0 - ao_strength) + ao_strength * ao_vis
+                amb_ao = (ambient[0] * ao_mul, ambient[1] * ao_mul, ambient[2] * ao_mul)
+                if sun_dir is not None:
+                    s_mul = (0.34 + 0.66 * sun_vis) * (0.65 + 0.35 * ao_vis)
+                    scol_ao = (sun_col[0] * s_mul, sun_col[1] * s_mul, sun_col[2] * s_mul)
+                else:
+                    scol_ao = sun_col
+                rgb = bake_vertex_lighting(psd, n_sd, lights, ambient=amb_ao, sun_dir=sun_dir, sun_col=scol_ao)
+                if not is_outdoor:
+                    int_ao = 0.44 + 0.56 * ao_vis
+                    rgb = (
+                        max(14, min(252, int(rgb[0] * int_ao * 1.12))),
+                        max(14, min(252, int(rgb[1] * int_ao * 1.10))),
+                        max(14, min(252, int(rgb[2] * int_ao * 1.06))),
+                    )
+            else:
+                rgb = bake_vertex_lighting(psd, n_sd, lights, ambient=ambient, sun_dir=sun_dir, sun_col=sun_col)
             pts.append((psd[0], psd[1], psd[2], float(uv.x), float(uv.y), rgb[0], rgb[1], rgb[2]))
         tris_by_tex.setdefault(tname, []).append((pts[0], pts[1], pts[2]))
     return tris_by_tex
@@ -198,7 +305,7 @@ def build_walkmesh_walls(wall_segments: list[tuple[float, float, float, float]],
         # Двусторонние вертикальные полосы, чтобы коллизия срабатывала идеально с обеих сторон
         add_quad_sd(bm, (x0, y0, z0), (x1, y0, z1), (x1, y1, z1), (x0, y1, z0), 0)
         add_quad_sd(bm, (x1, y0, z1), (x0, y0, z0), (x0, y1, z0), (x1, y1, z1), 0)
-    tris = bmesh_to_cff_tris(bm, [tex], lights=[], ambient=(0.8, 0.8, 0.8))
+    tris = bmesh_to_cff_tris(bm, [tex], lights=[], ambient=(0.8, 0.8, 0.8), bake_ao=False)
     bm.free()
     texs, meshes = merge_meshes_by_texture(tris, max_verts_per_mesh=4000, unknown_flag=1)
     return CffModel(textures=texs, meshes=meshes, build_bsp=True)

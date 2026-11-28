@@ -113,49 +113,69 @@ def main() -> int:
         py, str(SCRIPT_DIR / "ships_engine.py"), str(base), str(target),
     ])
 
-    # 5. 3D-мир в Blender (26 детализированных островов со скалами/пирсами, 22 города, 9 Dead-городов, 17 интерьеров с CC0-пропсами)
-    _run_step("5/12 Компиляция HD 3D-мира с CC0-пропсами в Blender 4.5.9", [
+    # 5. 3D-мир в Blender (26 островов, 22 города с доминантами 4 держав + Raytraced AO и солнечные тени, 9 Dead-городов, 17 интерьеров)
+    _run_step("5/16 Компиляция HD 3D-мира (Raytraced AO + доминанты 4 сил) в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_world_gen.py"), "--", str(target),
     ])
 
     # 6. 47 AAA 3D-кораблей (6 флагманов + 41 базовый флот НПС) и 4 3D-форта держав с пушками в Blender 4.5.9
-    _run_step("6/12 Компиляция 47 AAA 3D-кораблей и 4 3D-фортов в Blender 4.5.9", [
+    _run_step("6/16 Компиляция 47 AAA 3D-кораблей и 4 3D-фортов в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_ships_forts_gen.py"), "--", str(base), str(target),
     ])
 
-    # 7. 25 3D-персонажей в Blender (Николас, Корвин Вейл, лидеры и стража 4 сил)
-    _run_step("7/12 Компиляция 25 3D-персонажей в Blender 4.5.9", [
+    # 7. Все 82 человеческих 3D-персонажа в Blender (Catmull-Clark сглаживание + скульптурные шляпы/костюмы!)
+    _run_step("7/16 Компиляция 82 сглаженных 3D-персонажей в Blender 4.5.9", [
         str(BLENDER_EXE), "--background", "--python", str(SCRIPT_DIR / "blender_char_gen.py"), "--", str(base), str(target),
     ])
 
     # 8. Перерисовка лиц/мундиров, 20 флажков на карте, новое Меню с подсказками и UI
-    _run_step("8/12 Текстуры персонажей, анимированные флажки и UI", [
+    _run_step("8/16 Текстуры персонажей, анимированные флажки и UI", [
         py, str(SCRIPT_DIR / "char_textures.py"), str(target), str(menu_art), str(ui_art),
     ])
 
-    # 9. Полная сюжетная кампания «Золотой Предел»
-    _run_step("9/12 Сборка сюжета «Золотой Предел»", [
+    # 9. Ремастер 2D-портрета капитана, 14 экранов FONS, плашек загрузки и HD-текстур абордажа/штурма форта
+    _run_step("9/16 Ремастер 2D-арта UI, портрета капитана и текстур абордажа", [
+        py, str(SCRIPT_DIR / "ui_art_remaster.py"), str(base), str(target),
+    ])
+
+    # 10. Полная сюжетная кампания «Золотой Предел»
+    _run_step("10/16 Сборка сюжета «Золотой Предел»", [
         py, str(SCRIPT_DIR / "story_builder.py"), str(base), str(target),
     ])
 
-    # 10. Встроенное сюжетное видео-интро (logo1.avi + logo2.avi: что было после 1-й части -> 2-я часть!)
+    # 11. Живая торговая экономика 26 островов и тактический баланс орудий/товаров
+    _run_step("11/16 Экономика 4 держав (26 островов) и баланс орудий", [
+        py, str(SCRIPT_DIR / "economy_balance.py"), str(base), str(target),
+    ])
+
+    # 12. DSP-ремастер боевых/морских звуков и оркестровый мастеринг 25 музыкальных тем
+    _run_step("12/16 DSP-ремастер звуков морского боя и музыки", [
+        py, str(SCRIPT_DIR / "audio_remaster.py"), str(base), str(target),
+    ])
+
+    # 13. Встроенное сюжетное видео-интро (logo1.avi + logo2.avi: что было после 1-й части -> 2-я часть!)
     if not args.skip_video:
-        _run_step("10/12 Сборка встроенных сюжетных видеороликов (Cinepak AVI)", [
+        _run_step("13/16 Сборка встроенных сюжетных видеороликов (Cinepak AVI)", [
             py, str(SCRIPT_DIR / "intro_video_gen.py"), str(base), str(target),
         ])
 
-    # 11. Управление WASD + M(Карта) + 16:9 1280x720 + Full HD/2K 8xMSAA 16xAF Phong dgVoodoo2
+    # 14. Управление WASD + M(Карта) + 16:9 1600x900 HD+ + Full HD/2K 8xMSAA 16xAF Phong dgVoodoo2
     ui_cmd = [py, str(SCRIPT_DIR / "controls_ui_patch.py"), str(target)]
     if args.windowed:
         ui_cmd.append("--windowed")
-    _run_step("11/12 Управление WASD, 16:9 UI и Full HD/2K dgVoodoo2", ui_cmd)
+    _run_step("14/16 Управление WASD, 1600x900 HD+ UI и Full HD/2K dgVoodoo2", ui_cmd)
 
-    # 12. Строгая статическая валидация
+    # 15. Портативный ReShade 6.8.0 (qUINT Bloom + CAS + цветокор, вкл/выкл по ScrollLock)
+    _run_step("15/16 Установка портативного ReShade 6.8.0 поверх dgVoodoo2", [
+        py, str(SCRIPT_DIR / "reshade_install.py"), str(target),
+    ])
+
+    # 16. Строгая статическая валидация
     (target / "RESOURCE" / "SAVES").mkdir(parents=True, exist_ok=True)
     trace = target / "trace.log"
     if trace.is_file():
         trace.unlink()
-    _run_step("12/12 Строгий статический аудит кампании", [
+    _run_step("16/16 Строгий статический аудит кампании", [
         py, str(SCRIPT_DIR / "verify_story.py"), str(base), str(target),
     ])
 
