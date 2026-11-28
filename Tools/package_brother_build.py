@@ -1,0 +1,440 @@
+"""Сборщик компактного автономного архива «Корсары II: Золотой Предел» для тестирования на другом ПК.
+
+Что делает:
+1. Создаёт чистую staging-копию игры (НЕ затрагивая рабочую папку GoldenReach/Game и оригинал!).
+2. Удаляет временный мусор (скриншоты, quicksave, trace.log, Uninstall.exe, старые сохранения).
+3. Безопасно оптимизирует вес RESOURCE/TEXTURES:
+   - удаляет неиспользуемые плоские .tf из корня TEXTURES (не упоминаемые ни в одном .cff/.ini/.a/.dll/.exe);
+   - сжимает раздутые чужие стоковые пропы (>= 2 МБ, > 512px) до 512px с сохранением альфы и мипов,
+     оставляя ВСЕ наши текстуры (gr_*, sky*, sea*, parus*, pr_*, flag*, hero*, интерфейсы, карты, шрифты)
+     в полном HD-качестве без потерь!
+4. Выставляет релизные настройки (1600x900 HD+, 2K/FHD 3D 8x MSAA 60 FPS, ЗВУК И МУЗЫКА ВКЛЮЧЕНЫ!).
+5. Добавляет штатный оригинальный CD-образ DiscImage/Sea.Dogs.RUS.data.iso (без взлома ENGINE.exe!)
+   и автономный лаунчер Играть_Золотой_Предел.bat без зависимости от Python (PowerShell Mount-DiskImage).
+6. Собирает итоговый .zip архив и проверяет его целостность.
+
+Запуск:
+  python Tools/package_brother_build.py --stage-only     # только собрать staging для QA-проверки
+  python Tools/package_brother_build.py --zip-only       # упаковать проверенный staging в .zip
+  python Tools/package_brother_build.py                  # полный цикл: staging + .zip
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import stat
+import struct
+import sys
+import zipfile
+from pathlib import Path
+from PIL import Image
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+ROOT = SCRIPT_DIR.parent
+PROJECT_PARENT = ROOT.parent
+SOURCE_GAME = ROOT / "Game"
+DISC_ISO = PROJECT_PARENT / "Original" / "DiscImage" / "Sea.Dogs.RUS.data.iso"
+DISC_SHA256 = "f8f8b3ad92c1415eab67e1124e652aceebcc3f61afd5e059fa9c3fc877ba6b4f"
+
+DEFAULT_STAGING = PROJECT_PARENT / "_staging_GoldenReach_TestBuild"
+DEFAULT_ZIP = PROJECT_PARENT / "Corsairs_GoldenReach_TestBuild.zip"
+
+sys.path.insert(0, str(SCRIPT_DIR))
+from cff_codec import read_cff
+from tf_codec import read_tf, write_tf
+
+# Префиксы текстур, которые НИКОГДА не удаляем и НИКОГДА не даунскейлим (наш HD-контент + системные)
+PROTECTED_PREFIXES = (
+    "gr_", "hero", "sky", "sea", "parus", "pr_", "flag", "map", "font",
+    "load", "menu", "splash", "sun", "moon", "cloud", "rain", "foam",
+    "smoke", "fire", "boom", "water", "wave", "comp", "hud", "icon",
+    "cursor", "mouse", "cross", "target", "sail", "rope", "rig",
+    "spark", "blood", "hit", "shadow", "light", "flare", "glow", "star",
+    "cannon", "ball", "face", "port", "logo", "title", "btn", "bar",
+    "beltrop", "korsar", "sharp", "nicholas", "nicolas", "corwin",
+)
+
+GARBAGE_NAMES = {
+    "trace.log", "quicksave.sav", "quicksave.tga", "uninstall.exe",
+    "urla.url", "desktop.ini", "thumbs.db",
+}
+
+
+def is_protected_name(stem_lower: str) -> bool:
+    return any(stem_lower.startswith(p) for p in PROTECTED_PREFIXES)
+
+
+def collect_referenced_texture_stems(game_dir: Path) -> set[str]:
+    """Собирает все базовые имена текстур (lower, без расширения), упомянутые в моделях, скриптах и движке."""
+    refs: set[str] = set()
+    tex_re = re.compile(rb"([A-Za-z0-9_\-./\\]{2,80})\.(?:tga|tf|bmp|dds)\b", re.IGNORECASE)
+
+    # 1. Все .cff модели (через нативный парсер + сырой скан строк)
+    models_dir = game_dir / "RESOURCE" / "MODELS"
+    for p in models_dir.rglob("*.cff"):
+        try:
+            m = read_cff(str(p))
+            for t in m.textures:
+                name = t.replace("\\", "/").split("/")[-1]
+                refs.add(Path(name).stem.lower())
+        except Exception:
+            pass
+        try:
+            raw = p.read_bytes()
+            for match in tex_re.finditer(raw):
+                name = match.group(1).decode("latin1", "ignore").replace("\\", "/").split("/")[-1]
+                if name:
+                    refs.add(name.lower())
+        except Exception:
+            pass
+
+    # 2. Все текстовые конфиги, скрипты, модули, EXE/DLL
+    scan_exts = {".ini", ".cfg", ".a", ".c", ".rcd", ".txt", ".loc", ".mtx", ".dll", ".exe"}
+    for p in game_dir.rglob("*"):
+        if not p.is_file() or p.suffix.lower() not in scan_exts:
+            continue
+        try:
+            raw = p.read_bytes()
+            for match in tex_re.finditer(raw):
+                name = match.group(1).decode("latin1", "ignore").replace("\\", "/").split("/")[-1]
+                if name:
+                    refs.add(name.lower())
+            # В некоторых ini имена текстур пишутся без расширения (например texture = xyz)
+            if p.suffix.lower() in {".ini", ".cfg"}:
+                for token in re.findall(rb"[A-Za-z0-9_\-]{3,48}", raw):
+                    refs.add(token.decode("latin1", "ignore").lower())
+        except Exception:
+            pass
+
+    return refs
+
+
+def _shrink_tf_to_max(p: Path, max_side: int) -> int:
+    """Безопасно уменьшает нативный .tf до max_side (степень двойки), возвращая сэкономленные байты."""
+    size = p.stat().st_size
+    try:
+        raw_hdr = p.read_bytes()[:16]
+        if len(raw_hdr) < 16:
+            return 0
+        magic, flags, w, h = struct.unpack("<4I", raw_hdr)
+        if magic != 0 or max(w, h) <= max_side:
+            return 0
+        if (w & (w - 1)) != 0 or (h & (h - 1)) != 0:
+            return 0
+        im, meta = read_tf(str(p))
+        scale = float(max_side) / float(max(w, h))
+        nw = max(64, int(round(w * scale)))
+        nh = max(64, int(round(h * scale)))
+        nw = min(max_side, 1 << (nw - 1).bit_length())
+        nh = min(max_side, 1 << (nh - 1).bit_length())
+        resized = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        write_tf(str(p), resized, has_alpha=bool(meta["has_alpha"]))
+        new_size = p.stat().st_size
+        return max(0, size - new_size)
+    except Exception as err:
+        print(f"  [skip-shrink] {p.name}: {err}")
+        return 0
+
+
+def optimize_textures(game_dir: Path) -> dict[str, int]:
+    """Безопасная ZERO-DELETE оптимизация RESOURCE/TEXTURES (0% риска Can't open texture file!):
+    - НИ ОДИН .tf файл не удаляется (сохраняется 100% совместимость со всеми динамическими ресурсами движка);
+    - все наши HD-текстуры (gr_*, sky*, sea*, parus*, pr_*, flag*, hero* и др.) остаются нетронутыми в полном HD;
+    - чужие раздутые стоковые .tf (>= 2 МБ), упомянутые в ассетах, сжимаются до 512px;
+    - чужие неупомянутые стоковые .tf (> 256px) сжимаются до родных 256px (~85-128 КБ вместо 2-16 МБ).
+    """
+    tex_root = game_dir / "RESOURCE" / "TEXTURES"
+    refs = collect_referenced_texture_stems(game_dir)
+
+    shrunk_unused_count = 0
+    shrunk_unused_bytes = 0
+    shrunk_used_count = 0
+    shrunk_used_bytes = 0
+
+    for p in sorted(tex_root.iterdir()):
+        if not p.is_file() or p.suffix.lower() != ".tf":
+            continue
+        stem = p.stem.lower()
+        size = p.stat().st_size
+
+        # Защищённые HD-текстуры и любые флаги (*flag*) никогда не трогаем
+        if is_protected_name(stem) or "flag" in stem or "parus" in stem or "sail" in stem:
+            continue
+
+        if stem not in refs:
+            if size >= 200 * 1024:
+                saved = _shrink_tf_to_max(p, 256)
+                if saved > 0:
+                    shrunk_unused_count += 1
+                    shrunk_unused_bytes += saved
+        elif size >= 2 * 1024 * 1024:
+            saved = _shrink_tf_to_max(p, 512)
+            if saved > 0:
+                shrunk_used_count += 1
+                shrunk_used_bytes += saved
+
+    return {
+        "removed_count": shrunk_unused_count,
+        "removed_mb": round(shrunk_unused_bytes / (1024 * 1024), 1),
+        "shrunk_count": shrunk_used_count,
+        "shrunk_saved_mb": round(shrunk_used_bytes / (1024 * 1024), 1),
+    }
+
+
+def apply_release_configs(game_dir: Path, muted: bool = False) -> None:
+    """Выставляет эталонные релизные настройки 1600x900 HD+ и dgVoodoo2 2K/FHD 8x MSAA 60 FPS."""
+    ini = game_dir / "engine.ini"
+    t = ini.read_bytes().decode("cp1251", "replace")
+    pairs = [
+        ("WINDOW_WIDTH", "1600"),
+        ("WINDOW_HEIGHT", "900"),
+        ("BPP", "16"),
+        ("SOUND_ON", "0" if muted else "1"),
+        ("MUSIC_ON", "0" if muted else "1"),
+        ("SOUND_VOL", "0.0" if muted else "0.8"),
+        ("MUSIC_VOL", "0.0" if muted else "0.64"),
+    ]
+    for k, v in pairs:
+        t = re.sub(rf"(?mi)^(\s*{k}\s+).*$", rf"\g<1>{v}", t)
+    ini.write_bytes(t.encode("cp1251", "replace"))
+
+    dg = game_dir / "dgVoodoo.conf"
+    if dg.is_file():
+        d = dg.read_text("utf-8", errors="replace")
+        for k, v in (
+            ("FullScreenMode", "true"),
+            ("CaptureMouse", "true"),
+            ("Resolution", "max"),
+            ("Antialiasing", "8x"),
+            ("FPSLimit", "60"),
+        ):
+            d = re.sub(rf"(?m)^(\s*{k}\s*=\s*).*$", rf"\g<1>{v}", d)
+        dg.write_text(d, encoding="utf-8")
+
+
+PORTABLE_LAUNCHER_BAT = r"""@echo off
+chcp 65001 >nul
+title Корсары II: Золотой Предел -- Запуск
+
+set "ROOT=%~dp0"
+set "ISO=%ROOT%DiscImage\Sea.Dogs.RUS.data.iso"
+set "GAME=%ROOT%Game"
+
+if not exist "%GAME%\ENGINE.exe" (
+    echo [ОШИБКА] Не найден файл "%GAME%\ENGINE.exe".
+    echo Распакуйте весь архив целиком в отдельную папку и запустите снова.
+    pause
+    exit /b 1
+)
+
+if exist "%ISO%" (
+    echo Проверка и подключение оригинального диска игры...
+    powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command ^
+      "$ErrorActionPreference='Stop'; " ^
+      "$iso=(Resolve-Path -LiteralPath '%ISO%').Path; " ^
+      "$img=Get-DiskImage -ImagePath $iso; " ^
+      "if(-not $img.Attached){ $img=Mount-DiskImage -ImagePath $iso -PassThru; Start-Sleep -Milliseconds 700 }; " ^
+      "$vol=$img | Get-Volume -ErrorAction SilentlyContinue; " ^
+      "$dl=if($vol -and $vol.DriveLetter){ ($vol.DriveLetter + ':') } else { $null }; " ^
+      "if(-not $dl -and $img.DevicePath -match 'CDROM(\d+)$'){ " ^
+      "  $dev='\Device\CdRom'+$Matches[1]; " ^
+      "  Add-Type -Namespace K32 -Name Dos -MemberDefinition '[DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode)]public static extern uint QueryDosDevice(string n,System.Text.StringBuilder b,uint l);[DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode)]public static extern bool DefineDosDevice(uint f,string d,string t);[DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode)]public static extern uint GetDriveType(string r);'; " ^
+      "  $sb=New-Object System.Text.StringBuilder 4096; " ^
+      "  foreach($c in 'RTUVWXYZDEFGHIJKLMN'.ToCharArray()){ " ^
+      "    $cand=$c+':'; $sb.Clear()|Out-Null; " ^
+      "    if([K32.Dos]::QueryDosDevice($cand,$sb,4096) -gt 0 -and $sb.ToString().ToLower() -eq $dev.ToLower()){ $dl=$cand; break } " ^
+      "  }; " ^
+      "  if(-not $dl){ foreach($c in 'RTUVWXYZ'.ToCharArray()){ " ^
+      "    $cand=$c+':'; $sb.Clear()|Out-Null; " ^
+      "    if([K32.Dos]::QueryDosDevice($cand,$sb,4096) -eq 0 -and [K32.Dos]::GetDriveType($cand+'\') -eq 1){ " ^
+      "      if([K32.Dos]::DefineDosDevice(9,$cand,$dev)){ $dl=$cand; break } " ^
+      "    } " ^
+      "  } } " ^
+      "}; " ^
+      "if($dl){ Write-Host ('Диск подключён: ' + $dl) } else { Write-Host 'Внимание: не удалось назначить букву автоматически.' }"
+)
+
+if not exist "%GAME%\RESOURCE\SAVES" mkdir "%GAME%\RESOURCE\SAVES"
+cd /d "%GAME%"
+start "" "%GAME%\ENGINE.exe"
+exit /b 0
+"""
+
+README_TXT = """========================================================================
+           КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ — ТЕСТОВАЯ СБОРКА
+========================================================================
+
+1. КАК ЗАПУСТИТЬ ИГРУ:
+   - Полностью распакуйте архив в любую папку (например, C:\\Games\\GoldenReach).
+     (Изнутри открытого ZIP-архива игра не запустится!)
+   - Запустите двойным кликом файл:
+       Играть_Золотой_Предел.bat
+
+   Лаунчер сам автоматически подключит оригинальный CD-образ из папки
+   DiscImage\\Sea.Dogs.RUS.data.iso (он нужен штатному движку игры)
+   и сразу откроет игру в HD+ режиме 1600x900 с Full HD / 2K 3D-рендером
+   и сглаживанием 8x MSAA.
+
+   * Если при запуске вдруг появится окно «Вставьте диск Корсары» —
+     просто откройте папку DiscImage, нажмите правой кнопкой по файлу
+     Sea.Dogs.RUS.data.iso -> «Подключить» (встроено в Windows 10/11),
+     а затем снова запустите Играть_Золотой_Предел.bat.
+
+2. НАСТРОЙКА ЭКРАНА И ОКОННОГО РЕЖИМА:
+   - Запустите файл Настройки_Разрешения.bat:
+       [1] Рекомендуемый: 1600x900 16:9 HD+ (полный экран, 2K/FHD 3D, 8x MSAA)
+       [2] Крупный интерфейс: 1280x720 16:9 (для ноутбуков)
+       [3] Оконный режим 1600x900
+       [4] Оконный режим 1280x720
+   - Почему максимум UI именно 1600x900: в оригинальном движке Storm 1.0
+     при 1920x1080 чернеет глобальная карта мира. При 1600x900 карта,
+     интерфейс и шрифты чёткие, а 3D-графика всё равно рендерится в
+     максимальном разрешении вашего монитора (Full HD / 2K) через dgVoodoo2!
+
+3. УПРАВЛЕНИЕ (современная раскладка WASD):
+   - W / A / S / D      — ходьба / паруса и штурвал корабля
+   - Shift              — бег на суше
+   - E или Enter        — действие, войти в дверь, говорить, открыть меню команд
+   - Пробел             — залп из пушек / действие в бою
+   - Tab / C            — смена камеры (от 3-го лица / от 1-го лица на палубе)
+   - M или Enter->Карта — выход на глобальную карту 26 островов
+   - F1                 — главное меню / сохранения / настройки
+   - F5 / F9            — быстрое сохранение / быстрая загрузка
+
+4. ЧТО НОВОГО В ЭТОЙ СБОРКЕ:
+   - Полностью новая кампания «Золотой Предел» (4 фракции, 26 островов,
+     новые квесты, журналы и диалоги).
+   - 22 новых 3D-города, 26 островов, обновлённые таверны, верфи, магазины,
+     резиденции, Зал Совета и Грот Первооткрывателей.
+   - 6 новых классов кораблей с уникальными 3D-корпусами (от Шлюпа Золотого
+     Крыла до Броненосного Галеона Армады и Флагмана Архива).
+   - 57 обновлённых сглаженных 3D-моделей героев и NPC с HD-текстурами.
+   - Новые HD-небо, HD-вода, паруса, флаги, интерфейс и 60 FPS.
+
+Приятного плавания! Если заметите баги — делайте скриншот и присылайте :)
+"""
+
+
+def _safe_rmtree(path: Path) -> None:
+    """Удаляет дерево каталогов на Windows даже если у старых файлов игры стоит атрибут ReadOnly."""
+    def _onexc(func, p, _exc):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            func(p)
+        except Exception:
+            pass
+    if path.exists():
+        shutil.rmtree(path, onexc=_onexc)
+
+
+def build_stage(staging_dir: Path) -> Path:
+    build_root = staging_dir / "GoldenReach_TestBuild"
+    _safe_rmtree(staging_dir)
+    build_root.mkdir(parents=True, exist_ok=True)
+
+    dst_game = build_root / "Game"
+    print(f"[1/5] Копируем Game -> {dst_game} (исключая мусор и старые сейвы)...", flush=True)
+
+    def _ignore(cur_dir: str, names: list[str]) -> set[str]:
+        cur = Path(cur_dir)
+        ign: set[str] = set()
+        for n in names:
+            nl = n.lower()
+            if nl in GARBAGE_NAMES or (nl.startswith("shot") and nl.endswith(".tga")) or nl.endswith(".bak"):
+                ign.add(n)
+            elif cur.name.upper() == "SAVES" and cur.parent.name.upper() == "RESOURCE":
+                ign.add(n)
+        return ign
+
+    shutil.copytree(SOURCE_GAME, dst_game, ignore=_ignore)
+    (dst_game / "RESOURCE" / "SAVES").mkdir(parents=True, exist_ok=True)
+
+    print("[2/5] Оптимизируем вес RESOURCE/TEXTURES (ZERO-DELETE: 0 удалённых файлов, сжатие чужих стоковых пропов)...", flush=True)
+    stats = optimize_textures(dst_game)
+    print(f"      Сжато неупомянутых стоковых .tf до 256px: {stats['removed_count']} (-{stats['removed_mb']} МБ)", flush=True)
+    print(f"      Сжато используемых >=2МБ стоковых .tf до 512px: {stats['shrunk_count']} (-{stats['shrunk_saved_mb']} МБ)", flush=True)
+
+    print("[3/5] Применяем релизные настройки (1600x900, 8x MSAA, 60 FPS, ЗВУК ВКЛ)...", flush=True)
+    apply_release_configs(dst_game, muted=False)
+
+    print("[4/5] Добавляем оригинальный CD-образ (проверка SHA-256)...", flush=True)
+    if not DISC_ISO.is_file():
+        raise FileNotFoundError(f"Не найден оригинальный образ диска: {DISC_ISO}")
+    with DISC_ISO.open("rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    if digest != DISC_SHA256:
+        raise ValueError(f"SHA-256 образа не совпадает: {digest}")
+    dst_disc_dir = build_root / "DiscImage"
+    dst_disc_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(DISC_ISO, dst_disc_dir / DISC_ISO.name)
+
+    print("[5/5] Записываем автономный лаунчер, настройки разрешения и КАК_ИГРАТЬ.txt...", flush=True)
+    (build_root / "Играть_Золотой_Предел.bat").write_text(PORTABLE_LAUNCHER_BAT.replace("\n", "\r\n"), encoding="utf-8")
+    shutil.copy2(ROOT / "Настройки_Разрешения.bat", build_root / "Настройки_Разрешения.bat")
+    (build_root / "КАК_ИГРАТЬ.txt").write_text(README_TXT.replace("\n", "\r\n"), encoding="utf-8-sig")
+
+    total_bytes = sum(p.stat().st_size for p in build_root.rglob("*") if p.is_file())
+    print(f"[STAGE_READY] {build_root} | Вес распакованной сборки: {total_bytes / (1024**3):.2f} ГБ", flush=True)
+    return build_root
+
+
+def pack_zip(staging_dir: Path, zip_path: Path) -> None:
+    build_root = staging_dir / "GoldenReach_TestBuild"
+    if not build_root.is_dir():
+        raise FileNotFoundError(f"Папка staging не найдена: {build_root}")
+
+    # Гарантируем, что перед финальной упаковкой звук и музыка ВКЛЮЧЕНЫ, а trace.log удалён!
+    apply_release_configs(build_root / "Game", muted=False)
+    for junk in ("trace.log", "quicksave.sav", "quicksave.tga"):
+        jp = build_root / "Game" / junk
+        if jp.is_file():
+            jp.unlink()
+
+    if zip_path.exists():
+        zip_path.unlink()
+
+    files = [p for p in sorted(build_root.rglob("*")) if p.is_file()]
+    print(f"[ZIP] Упаковываем {len(files)} файлов -> {zip_path} ...", flush=True)
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as zf:
+        for p in files:
+            arcname = p.relative_to(staging_dir).as_posix()
+            # Для .iso и уже сжатых медиа можно оставить DEFLATED или STORED — .iso хорошо жмётся (или быстро пишется)
+            comp = zipfile.ZIP_STORED if p.suffix.lower() in {".avi", ".mp3", ".ogg", ".zip"} else zipfile.ZIP_DEFLATED
+            zf.write(p, arcname, compress_type=comp)
+
+    # Быстрая проверка целостности заголовков ZIP
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        n_entries = len(zf.namelist())
+        bad = zf.testzip()
+        if bad is not None:
+            raise RuntimeError(f"Повреждённый файл в ZIP: {bad}")
+
+    size_gb = zip_path.stat().st_size / (1024 ** 3)
+    size_mb = zip_path.stat().st_size / (1024 ** 2)
+    print(f"[ZIP_OK] {zip_path} | Файлов: {n_entries} | Размер: {size_mb:.1f} МБ ({size_gb:.2f} ГБ)", flush=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--staging", type=Path, default=DEFAULT_STAGING)
+    ap.add_argument("--output", type=Path, default=DEFAULT_ZIP)
+    ap.add_argument("--stage-only", action="store_true")
+    ap.add_argument("--zip-only", action="store_true")
+    ap.add_argument("--cleanup-stage", action="store_true")
+    args = ap.parse_args()
+
+    if not args.zip_only:
+        build_stage(args.staging)
+    if not args.stage_only:
+        pack_zip(args.staging, args.output)
+        if args.cleanup_stage and args.staging.exists():
+            _safe_rmtree(args.staging)
+            print(f"[CLEANUP] Удалена временная папка {args.staging}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -3,40 +3,52 @@ chcp 65001 >nul
 title Корсары II: Золотой Предел -- Настройки экрана и графики
 :menu
 cls
-echo ====================================================================
-echo      КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ -- НАСТРОЙКИ ЭКРАНА И ГРАФИКИ
-echo ====================================================================
-echo   1. Рекомендуемый: Крупный UI (800x600) + Full HD 3D (4x MSAA, 60 FPS)
-echo   2. Оконный режим: Крупный UI + Full HD 3D (4x MSAA, 60 FPS)
-echo   3. Высокий UI 1024x768 + Full HD 3D (чуть мельче шрифт, 60 FPS)
-echo   4. Открыть расширенные настройки dgVoodooCpl
-echo   5. Запустить игру прямо сейчас
+echo ========================================================================
+echo      КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ -- НАСТРОЙКИ ЭКРАНА И ГРАФИКИ (16:9)
+echo ========================================================================
+echo   1. Рекомендуемый (HD+): 1600x900 16:9 UI + Full HD/2K 3D (8x MSAA, 60 FPS)
+echo   2. Крупный интерфейс:   1280x720 16:9 UI + Full HD/2K 3D (для ноутбуков)
+echo   3. Оконный режим HD+:   1600x900 16:9 в окне (8x MSAA, 60 FPS)
+echo   4. Оконный режим 720p:  1280x720 16:9 в окне (крупный шрифт, 60 FPS)
+echo   5. Открыть расширенные настройки dgVoodooCpl
+echo   6. Запустить игру прямо сейчас
 echo   0. Выход
-echo ====================================================================
-set /p ch="Выберите вариант (0-5): "
+echo ========================================================================
+echo  Примечание: 1600x900 -- максимальное 16:9 разрешение, в котором
+echo  корректно работает глобальная карта архипелага в движке Storm 1.0
+echo  (при 1920x1080 карта в движке чернеет; 3D при этом рендерится в 2K/FHD).
+echo ========================================================================
+set /p ch="Выберите вариант (0-6): "
 if "%ch%"=="1" goto rec
-if "%ch%"=="2" goto win
-if "%ch%"=="3" goto hiui
-if "%ch%"=="4" goto cpl
-if "%ch%"=="5" goto run
+if "%ch%"=="2" goto bigui
+if "%ch%"=="3" goto win900
+if "%ch%"=="4" goto win720
+if "%ch%"=="5" goto cpl
+if "%ch%"=="6" goto run
 if "%ch%"=="0" exit /b 0
 goto menu
 
 :rec
-powershell -NoProfile -Command "$e='%~dp0Game\engine.ini'; $t=Get-Content $e -Raw; $t=$t -replace '(?mi)^(\s*WINDOW_WIDTH\s+).*','$1800' -replace '(?mi)^(\s*WINDOW_HEIGHT\s+).*','$1600' -replace '(?mi)^(\s*BPP\s+).*','$116'; Set-Content $e $t; $p='%~dp0Game\dgVoodoo.conf'; $d=Get-Content $p -Raw; $d=$d -replace '(?m)^(\s*FullScreenMode\s*=\s*).*','$1true' -replace '(?m)^(\s*CaptureMouse\s*=\s*).*','$1true' -replace '(?m)^(\s*FastVideoMemoryAccess\s*=\s*).*','$1false' -replace '(?m)^(\s*Resolution\s*=\s*).*','$1max_fhd' -replace '(?m)^(\s*FPSLimit\s*=\s*).*','$160'; Set-Content $p $d -Encoding UTF8"
-echo Готово: Крупный UI (800x600) + Full HD 3D (4x MSAA, 16x AF, 60 FPS).
+powershell -NoProfile -Command "$e='%~dp0Game\engine.ini'; $t=Get-Content $e -Raw; $t=$t -replace '(?mi)^(\s*WINDOW_WIDTH\s+).*','${1}1600' -replace '(?mi)^(\s*WINDOW_HEIGHT\s+).*','${1}900' -replace '(?mi)^(\s*BPP\s+).*','${1}16'; Set-Content $e $t -NoNewline; $p='%~dp0Game\dgVoodoo.conf'; $d=Get-Content $p -Raw; $d=$d -replace '(?m)^(\s*FullScreenMode\s*=\s*).*','${1}true' -replace '(?m)^(\s*CaptureMouse\s*=\s*).*','${1}true' -replace '(?m)^(\s*Resolution\s*=\s*).*','${1}max' -replace '(?m)^(\s*Antialiasing\s*=\s*).*','${1}8x' -replace '(?m)^(\s*FPSLimit\s*=\s*).*','${1}60'; Set-Content $p $d -Encoding UTF8 -NoNewline"
+echo Готово: 1600x900 16:9 HD+ (полный экран, 2K/FHD 3D, 8x MSAA, 60 FPS).
 pause
 goto menu
 
-:win
-powershell -NoProfile -Command "$e='%~dp0Game\engine.ini'; $t=Get-Content $e -Raw; $t=$t -replace '(?mi)^(\s*WINDOW_WIDTH\s+).*','$1800' -replace '(?mi)^(\s*WINDOW_HEIGHT\s+).*','$1600' -replace '(?mi)^(\s*BPP\s+).*','$116'; Set-Content $e $t; $p='%~dp0Game\dgVoodoo.conf'; $d=Get-Content $p -Raw; $d=$d -replace '(?m)^(\s*FullScreenMode\s*=\s*).*','$1false' -replace '(?m)^(\s*CaptureMouse\s*=\s*).*','$1false' -replace '(?m)^(\s*FastVideoMemoryAccess\s*=\s*).*','$1false' -replace '(?m)^(\s*FPSLimit\s*=\s*).*','$160'; Set-Content $p $d -Encoding UTF8"
-echo Готово: Оконный режим 60 FPS.
+:bigui
+powershell -NoProfile -Command "$e='%~dp0Game\engine.ini'; $t=Get-Content $e -Raw; $t=$t -replace '(?mi)^(\s*WINDOW_WIDTH\s+).*','${1}1280' -replace '(?mi)^(\s*WINDOW_HEIGHT\s+).*','${1}720' -replace '(?mi)^(\s*BPP\s+).*','${1}16'; Set-Content $e $t -NoNewline; $p='%~dp0Game\dgVoodoo.conf'; $d=Get-Content $p -Raw; $d=$d -replace '(?m)^(\s*FullScreenMode\s*=\s*).*','${1}true' -replace '(?m)^(\s*CaptureMouse\s*=\s*).*','${1}true' -replace '(?m)^(\s*Resolution\s*=\s*).*','${1}max' -replace '(?m)^(\s*Antialiasing\s*=\s*).*','${1}8x' -replace '(?m)^(\s*FPSLimit\s*=\s*).*','${1}60'; Set-Content $p $d -Encoding UTF8 -NoNewline"
+echo Готово: 1280x720 16:9 (крупный интерфейс, полный экран, 2K/FHD 3D, 8x MSAA).
 pause
 goto menu
 
-:hiui
-powershell -NoProfile -Command "$e='%~dp0Game\engine.ini'; $t=Get-Content $e -Raw; $t=$t -replace '(?mi)^(\s*WINDOW_WIDTH\s+).*','$11024' -replace '(?mi)^(\s*WINDOW_HEIGHT\s+).*','$1768' -replace '(?mi)^(\s*BPP\s+).*','$116'; Set-Content $e $t; $p='%~dp0Game\dgVoodoo.conf'; $d=Get-Content $p -Raw; $d=$d -replace '(?m)^(\s*FullScreenMode\s*=\s*).*','$1true' -replace '(?m)^(\s*CaptureMouse\s*=\s*).*','$1true' -replace '(?m)^(\s*FastVideoMemoryAccess\s*=\s*).*','$1false' -replace '(?m)^(\s*Resolution\s*=\s*).*','$1max_fhd' -replace '(?m)^(\s*FPSLimit\s*=\s*).*','$160'; Set-Content $p $d -Encoding UTF8"
-echo Готово: 1024x768 UI + Full HD 3D.
+:win900
+powershell -NoProfile -Command "$e='%~dp0Game\engine.ini'; $t=Get-Content $e -Raw; $t=$t -replace '(?mi)^(\s*WINDOW_WIDTH\s+).*','${1}1600' -replace '(?mi)^(\s*WINDOW_HEIGHT\s+).*','${1}900' -replace '(?mi)^(\s*BPP\s+).*','${1}16'; Set-Content $e $t -NoNewline; $p='%~dp0Game\dgVoodoo.conf'; $d=Get-Content $p -Raw; $d=$d -replace '(?m)^(\s*FullScreenMode\s*=\s*).*','${1}false' -replace '(?m)^(\s*CaptureMouse\s*=\s*).*','${1}false' -replace '(?m)^(\s*Resolution\s*=\s*).*','${1}max' -replace '(?m)^(\s*Antialiasing\s*=\s*).*','${1}8x' -replace '(?m)^(\s*FPSLimit\s*=\s*).*','${1}60'; Set-Content $p $d -Encoding UTF8 -NoNewline"
+echo Готово: Оконный режим 1600x900 16:9 (60 FPS).
+pause
+goto menu
+
+:win720
+powershell -NoProfile -Command "$e='%~dp0Game\engine.ini'; $t=Get-Content $e -Raw; $t=$t -replace '(?mi)^(\s*WINDOW_WIDTH\s+).*','${1}1280' -replace '(?mi)^(\s*WINDOW_HEIGHT\s+).*','${1}720' -replace '(?mi)^(\s*BPP\s+).*','${1}16'; Set-Content $e $t -NoNewline; $p='%~dp0Game\dgVoodoo.conf'; $d=Get-Content $p -Raw; $d=$d -replace '(?m)^(\s*FullScreenMode\s*=\s*).*','${1}false' -replace '(?m)^(\s*CaptureMouse\s*=\s*).*','${1}false' -replace '(?m)^(\s*Resolution\s*=\s*).*','${1}max' -replace '(?m)^(\s*Antialiasing\s*=\s*).*','${1}8x' -replace '(?m)^(\s*FPSLimit\s*=\s*).*','${1}60'; Set-Content $p $d -Encoding UTF8 -NoNewline"
+echo Готово: Оконный режим 1280x720 16:9 (крупный шрифт, 60 FPS).
 pause
 goto menu
 

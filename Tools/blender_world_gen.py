@@ -172,14 +172,16 @@ def add_crate_barrel_cluster(bm, x, z, mat_wood=4, mat_beam=5):
 
 
 def add_market_stall(bm, x, z, rot_z=0.0, mat_wood=4, mat_beam=5, mat_tent=12):
-    """Рыночный шатёр с 4 столбами, прилавком и полосатым тентом."""
+    """Рыночный шатёр с 4 столбами до пола, прочным прилавком без левитации и полосатым тентом."""
     c, s = math.cos(rot_z), math.sin(rot_z)
     for dx in (-0.65, 0.65):
         for dz in (-0.42, 0.42):
             px = x + dx * c - dz * s
             pz = z + dx * s + dz * c
-            add_box(bm, px, 0.68, pz, 0.08, 1.36, 0.08, mat_idx=mat_beam, rot_z=rot_z)
-    add_box(bm, x, 0.36, z, 1.36, 0.56, 0.72, mat_idx=mat_wood, rot_z=rot_z)
+            add_box(bm, px, 0.70, pz, 0.08, 1.40, 0.08, mat_idx=mat_beam, rot_z=rot_z)
+    # Прилавок стоит строго на земле (y=0.0..0.58) + верхняя доска прилавка!
+    add_box(bm, x, 0.28, z, 1.32, 0.56, 0.68, mat_idx=mat_wood, rot_z=rot_z)
+    add_box(bm, x, 0.58, z, 1.42, 0.05, 0.78, mat_idx=mat_beam, rot_z=rot_z)
     add_box(bm, x, 1.42, z, 1.62, 0.14, 1.15, mat_idx=mat_tent, rot_z=rot_z)
 
 
@@ -319,8 +321,8 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     add_quad_sd(bm, (-11.0, 0.0, -11.0), (11.0, 0.0, -11.0), (11.0, 0.0, 8.2), (-11.0, 0.0, 8.2), 0, [(0, 0), (8, 0), (8, 7), (0, 7)])
     # Зелёные склоны и скалы с запада, севера и востока (чтобы за домами был рельеф, а не пустота!)
     add_quad_sd(bm, (-36.0, -0.06, -36.0), (36.0, -0.06, -36.0), (36.0, -0.06, 8.5), (-36.0, -0.06, 8.5), 8, [(0, 0), (14, 0), (14, 14), (0, 14)])
-    # Морская гладь гавани с юга (Z in [8.0..48.0], чуть ниже набережной Y = -0.35!)
-    add_quad_sd(bm, (-44.0, -0.35, 8.0), (44.0, -0.35, 8.0), (44.0, -0.35, 48.0), (-44.0, -0.35, 48.0), 13, [(0, 0), (16, 0), (16, 16), (0, 16)])
+    # Морская гладь гавани с юга (до самого горизонта Z=145 — без чёрной полоски в створе морских ворот!)
+    add_quad_sd(bm, (-125.0, -0.35, 8.0), (125.0, -0.35, 8.0), (125.0, -0.35, 145.0), (-125.0, -0.35, 145.0), 13, [(0, 0), (36, 0), (36, 36), (0, 36)])
 
     # 2. 360° ЗАМКНУТЫЙ ГОРИЗОНТ: сплошные крепостные стены, фоновые кварталы и скальные холмы!
     # Сплошная северная/западная/восточная крепостная стена позади зданий (высота 3.4..4.4 — напрочь закрывает чёрный горизонт!)
@@ -339,17 +341,18 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     add_box(bm, -16.0, 0.9, 15.5, 14.0, 2.2, 2.8, mat_idx=1, uv_scale=0.3, rot_z=math.radians(24))
     add_box(bm,  16.0, 0.9, 15.5, 14.0, 2.2, 2.8, mat_idx=1, uv_scale=0.3, rot_z=math.radians(-24))
 
-    # 3. ЦЕНТР ПЛОЩАДИ (сдвинут чуть севернее z=-1.75, чтобы южный променад оставался чистым для прогулок NPC!)
-    cz_fnt = -1.75
-    center_obs_r = 1.72
+    # 3. ЦЕНТР ПЛОЩАДИ (аккуратный компактный центр в z=-0.95 — не лезет в камеру у входа во Дворец!)
+    cz_fnt = -0.95
+    center_obs_r = 1.42
     if layout in (0, 2):
-        # Гладкий 16-гранный мраморный ФОНТАН с двойной чашей, бирюзовой водой и золотым навершием
-        add_cylinder(bm, 0.0, 0.16, cz_fnt, 1.56, 0.32, segs=16, mat_idx=1, uv_scale=0.45)
-        add_cylinder(bm, 0.0, 0.32, cz_fnt, 1.38, 0.04, segs=16, mat_idx=7)
-        add_cone(bm, 0.0, 0.72, cz_fnt, 0.38, 0.22, 0.92, segs=14, mat_idx=1, uv_scale=0.5)
-        add_cone(bm, 0.0, 1.24, cz_fnt, 0.72, 0.18, 0.22, segs=16, mat_idx=1)
-        add_cylinder(bm, 0.0, 1.36, cz_fnt, 0.60, 0.04, segs=16, mat_idx=7)
-        add_cone(bm, 0.0, 1.62, cz_fnt, 0.14, 0.02, 0.44, segs=12, mat_idx=9)
+        # Изящный 16-гранный мраморный ФОНТАН с нижней чашей, резной колонной, раскрытой верхней ЧАШЕЙ и золотым шпилем
+        add_cylinder(bm, 0.0, 0.14, cz_fnt, 1.24, 0.28, segs=16, mat_idx=1, uv_scale=0.45)
+        add_cylinder(bm, 0.0, 0.29, cz_fnt, 1.08, 0.04, segs=16, mat_idx=7)
+        add_cone(bm, 0.0, 0.62, cz_fnt, 0.30, 0.18, 0.68, segs=14, mat_idx=1, uv_scale=0.5)
+        # Верхняя чаша раскрывается ВВЕРХ (r_bottom=0.18 -> r_top=0.52), чтобы вода лежала внутри чаши!
+        add_cone(bm, 0.0, 1.03, cz_fnt, 0.18, 0.52, 0.18, segs=16, mat_idx=1)
+        add_cylinder(bm, 0.0, 1.12, cz_fnt, 0.44, 0.025, segs=16, mat_idx=7)
+        add_cone(bm, 0.0, 1.32, cz_fnt, 0.10, 0.02, 0.36, segs=12, mat_idx=9)
     elif layout in (1, 4):
         # Памятник-ОБЕЛИСК мореходам / компас-арка
         add_box(bm, 0.0, 0.22, cz_fnt, 2.1, 0.44, 2.1, mat_idx=1, uv_scale=0.7)
@@ -594,25 +597,51 @@ def build_all_interiors(game_dir: str) -> list[str]:
                 add_box(bm, cx, H - 0.16, cz, 0.42, 0.22, 0.42, mat_idx=2)
         for cz in (-2.4, -1.35, -0.15, 1.05, 2.1):
             add_box(bm, 0.0, H - 0.12, cz, 5.1, 0.20, 0.22, mat_idx=2)
-        # Балкон-галерея
+        # Балкон-галерея с прочными опорными столбами и балясинами (ничего не висит в воздухе!)
         add_box(bm, -2.05, 1.45, -0.2, 1.05, 0.12, 5.4, mat_idx=4)
         add_box(bm, -1.55, 1.78, -0.2, 0.08, 0.08, 5.4, mat_idx=2)
-        # Люстра-штурвал
-        add_cylinder(bm, 0.0, 2.10, -0.15, 0.04, 0.65, segs=8, mat_idx=7)
+        for bz_p in (-2.4, -0.2, 2.0):
+            add_box(bm, -1.55, 0.72, bz_p, 0.10, 1.44, 0.10, mat_idx=2)
+        for bz_b in (-2.1, -1.5, -0.9, -0.3, 0.3, 0.9, 1.5, 2.1):
+            add_box(bm, -1.55, 1.62, bz_b, 0.05, 0.28, 0.05, mat_idx=3)
+        # Люстра-штурвал с цепью до потолка
+        add_cylinder(bm, 0.0, 2.10, -0.15, 0.04, 0.70, segs=8, mat_idx=7)
         add_cylinder(bm, 0.0, 1.76, -0.15, 0.62, 0.07, segs=16, mat_idx=7)
         for k in range(8):
             ang = k * math.pi / 4.0
             add_cylinder(bm, math.cos(ang) * 0.60, 1.84, -0.15 + math.sin(ang) * 0.60, 0.04, 0.12, segs=6, mat_idx=5)
-        # Стойка трактирщика и бочки
-        add_box(bm, 0.0, 0.25, -2.35, 2.8, 0.50, 0.45, mat_idx=3)
-        add_box(bm, 0.0, 0.52, -2.32, 2.95, 0.06, 0.56, mat_idx=2)
-        add_box(bm, 0.0, 0.95, -3.22, 2.6, 1.5, 0.26, mat_idx=2)
-        for bx in (-0.85, 0.0, 0.85):
-            add_cylinder(bm, bx, 0.35, -3.05, 0.24, 0.55, segs=10, mat_idx=3)
+        # Барная стойка трактирщика (y=0.0..0.54)
+        add_box(bm, 0.0, 0.25, -2.30, 2.85, 0.50, 0.44, mat_idx=3)
+        add_box(bm, 0.0, 0.52, -2.28, 3.00, 0.06, 0.54, mat_idx=2)
+        for px_c in (-1.36, -0.45, 0.45, 1.36):
+            add_box(bm, px_c, 0.25, -2.07, 0.08, 0.50, 0.05, mat_idx=2)
+        # Открытый резной буфет-стеллаж с 3 полками за спиной трактирщика (вместо глухого ящика!)
+        for sx_r in (-1.22, -0.42, 0.42, 1.22):
+            add_box(bm, sx_r, 0.88, -3.22, 0.08, 1.76, 0.30, mat_idx=2)
+        for py_r in (0.66, 1.06, 1.46, 1.74):
+            add_box(bm, 0.0, py_r, -3.22, 2.54, 0.05, 0.32, mat_idx=3)
+        # Кубки, бутыли и бочонки на полках буфета
+        for bx in (-0.82, 0.0, 0.82):
+            add_cylinder(bm, bx, 0.84, -3.20, 0.16, 0.30, segs=10, mat_idx=3)
+            add_cylinder(bm, bx - 0.18, 1.18, -3.20, 0.05, 0.18, segs=8, mat_idx=7)
+            add_cylinder(bm, bx + 0.16, 1.19, -3.20, 0.045, 0.20, segs=8, mat_idx=5)
+            add_cylinder(bm, bx, 1.56, -3.20, 0.06, 0.15, segs=8, mat_idx=7)
+        # Дубовые столы и лавки НА ПРОЧНЫХ НОЖКАХ ДО ПОЛА (y=0.0!) с кружками
         for tx, tz in [(1.65, -0.75), (1.65, 1.15), (-1.65, 0.35)]:
-            add_box(bm, tx, 0.34, tz, 0.86, 0.06, 0.62, mat_idx=3)
-            add_box(bm, tx, 0.18, tz - 0.48, 0.78, 0.05, 0.20, mat_idx=3)
-            add_box(bm, tx, 0.18, tz + 0.48, 0.78, 0.05, 0.20, mat_idx=3)
+            # Столешница + царга + 4 ножки строго от пола y=0.0 до y=0.34
+            add_box(bm, tx, 0.35, tz, 0.86, 0.06, 0.62, mat_idx=3)
+            add_box(bm, tx, 0.29, tz, 0.72, 0.06, 0.48, mat_idx=2)
+            for lx_o in (-0.34, 0.34):
+                for lz_o in (-0.22, 0.22):
+                    add_box(bm, tx + lx_o, 0.16, tz + lz_o, 0.065, 0.32, 0.065, mat_idx=2)
+            # 2 лавки с ножками до пола (y=0.0..0.18)
+            for bz_o in (-0.48, 0.48):
+                add_box(bm, tx, 0.19, tz + bz_o, 0.78, 0.045, 0.20, mat_idx=3)
+                for bl_x in (-0.30, 0.30):
+                    add_box(bm, tx + bl_x, 0.085, tz + bz_o, 0.06, 0.17, 0.16, mat_idx=2)
+            # Золотые/оловянные кружки на столе
+            add_cylinder(bm, tx - 0.18, 0.42, tz + 0.08, 0.035, 0.09, segs=8, mat_idx=7)
+            add_cylinder(bm, tx + 0.20, 0.42, tz - 0.10, 0.035, 0.09, segs=8, mat_idx=7)
         for wz in (-1.6, 0.0, 1.6):
             add_box(bm, 2.54, 1.25, wz, 0.06, 1.25, 0.82, mat_idx=5)
         add_quad_sd(bm, (-2.15, 0.75, -3.34), (-2.15, 2.05, -3.34), (-1.25, 2.05, -3.34), (-1.25, 0.75, -3.34), 6)
@@ -623,10 +652,11 @@ def build_all_interiors(game_dir: str) -> list[str]:
         tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.34, 0.31, 0.27))
         bm.free()
         from blender_cc0_props import stamp_prop
-        for bx in (-1.05, 1.05):
-            stamp_prop(tris, "barrel", bx, 0.0, -2.95, scale=0.60, rot_y=bx, ambient=(0.50, 0.42, 0.32))
-        stamp_prop(tris, "chest", -2.05, 0.0, -2.20, scale=0.45, rot_y=0.5, ambient=(0.52, 0.44, 0.32))
-        stamp_prop(tris, "lantern", 0.95, 0.56, -2.32, scale=0.28, rot_y=0.2, ambient=(0.88, 0.72, 0.44))
+        for bx in (-1.15, 1.15):
+            stamp_prop(tris, "barrel", bx, 0.0, -2.92, scale=0.56, rot_y=bx, ambient=(0.50, 0.42, 0.32))
+        # Сундук на чистом месте у южной стены (не врезается ни в колонны, ни в стойку!)
+        stamp_prop(tris, "chest", -1.92, 0.0, 1.85, scale=0.44, rot_y=0.35, ambient=(0.52, 0.44, 0.32))
+        stamp_prop(tris, "lantern", 1.02, 0.55, -2.28, scale=0.26, rot_y=0.2, ambient=(0.88, 0.72, 0.44))
         texs, meshes = merge_meshes_by_texture(tris, max_verts_per_mesh=6000)
         write_cff(os.path.join(mod_dir, cff_n), CffModel(textures=texs, meshes=meshes, build_bsp=True))
 
@@ -637,13 +667,14 @@ def build_all_interiors(game_dir: str) -> list[str]:
                 walls += [(cx - r, cz - r, cx + r, cz - r), (cx + r, cz - r, cx + r, cz + r), (cx + r, cz + r, cx - r, cz + r), (cx - r, cz + r, cx - r, cz - r)]
         write_cff(os.path.join(mod_dir, pat_n), build_walkmesh_walls(walls))
 
+        # Оба барных локатора (8 и 11) строго ЗА стойкой (z=-2.72) ЛИЦОМ к игроку (angle=0.0)!
         locs = [
             (1,  0.000, 0.000,  2.350, 3.142, -0.45, 0.0,  2.00, 0.90, 0.15, 0.65, "street"),
             (4,  0.000, 0.000,  1.200, 3.142, -0.05, 0.0,  1.15, 0.10, 0.10, 0.10, "sea"),
-            (8,  0.000, 0.000, -2.750, 0.000, -0.50, 0.0, -2.90, 1.00, 0.30, 0.40, "none"),
-            (11, 0.550, 0.000, -1.650, 3.142,  0.50, 0.0, -1.70, 0.10, 0.10, 0.10, "none"),
-            (3, -0.850, 0.000, -0.550, 1.200, -0.90, 0.0, -0.60, 0.10, 0.10, 0.10, "none"),
-            (12, 0.950, 0.000,  0.150, 4.700,  0.90, 0.0,  0.10, 0.10, 0.10, 0.10, "none"),
+            (8,  0.000, 0.000, -2.720, 0.000, -0.80, 0.0, -2.15, 1.60, 0.30, 0.70, "none"),
+            (11, 0.620, 0.000, -2.720, 0.000,  0.57, 0.0, -2.77, 0.10, 0.10, 0.10, "none"),
+            (3, -0.850, 0.000, -0.550, 0.750, -0.90, 0.0, -0.60, 0.10, 0.10, 0.10, "none"),
+            (12, 0.950, 0.000,  0.150, 5.200,  0.90, 0.0,  0.10, 0.10, 0.10, 0.10, "none"),
             (6,  1.650, 0.000, -1.230, 0.000,  1.35, 0.0, -1.50, 0.60, 0.10, 0.60, "none"),
             (7,  1.650, 0.000, -0.270, 3.142,  1.35, 0.0, -0.55, 0.60, 0.10, 0.60, "none"),
             (6,  1.650, 0.000,  0.670, 0.000,  1.35, 0.0,  0.40, 0.60, 0.10, 0.60, "none"),
@@ -670,26 +701,42 @@ def build_all_interiors(game_dir: str) -> list[str]:
         tex_names = [pal["floor_int"], pal["stone"], pal["beam"], pal["wood"], "gr_wood_dark.tga", "gr_window_warm.tga", pal["banner"], "gr_gold_metal.tga", pal["tent"]]
         bm = bmesh.new()
         _build_room_shell(bm, -2.0, 2.0, -2.2, 3.1, 2.2, 0, 1, 4)
-        # Прилавок торговца
-        add_box(bm, 0.0, 0.24, -0.85, 2.4, 0.48, 0.44, mat_idx=3)
+        # Прилавок торговца строго на полу (y=0.0..0.52) с резными пилястрами
+        add_box(bm, 0.0, 0.24, -0.85, 2.40, 0.48, 0.44, mat_idx=3)
         add_box(bm, 0.0, 0.50, -0.85, 2.55, 0.05, 0.52, mat_idx=2)
-        # Стеллажи с товарами, рулоны шёлка, бочки, сундук с золотом
-        add_box(bm, 0.0, 1.0, -2.02, 3.2, 1.8, 0.28, mat_idx=2)
+        for px_s in (-1.15, -0.38, 0.38, 1.15):
+            add_box(bm, px_s, 0.24, -0.62, 0.07, 0.48, 0.05, mat_idx=2)
+        # Открытый 3-полочный торговый стеллаж за спиной торговца (вместо глухой стены!)
+        for sx_r in (-1.52, -0.52, 0.52, 1.52):
+            add_box(bm, sx_r, 0.90, -2.02, 0.08, 1.80, 0.30, mat_idx=2)
+        for py_r in (0.58, 1.04, 1.50, 1.78):
+            add_box(bm, 0.0, py_r, -2.02, 3.14, 0.05, 0.32, mat_idx=3)
+        # Товары на полках (деревянные ларцы, золотые кубки, бочонки — без пёстрых полосатых кубов!)
+        for tx_s in (-1.02, 0.0, 1.02):
+            add_box(bm, tx_s - 0.14, 0.70, -2.02, 0.36, 0.20, 0.22, mat_idx=3)
+            add_cylinder(bm, tx_s + 0.18, 0.72, -2.02, 0.08, 0.22, segs=8, mat_idx=7)
+            add_cylinder(bm, tx_s - 0.16, 1.18, -2.02, 0.06, 0.22, segs=8, mat_idx=7)
+            add_box(bm, tx_s + 0.16, 1.18, -2.02, 0.28, 0.22, 0.22, mat_idx=2)
         for sx in (-1.55, 1.55):
-            add_box(bm, sx, 0.28, -0.2, 0.62, 0.56, 0.62, mat_idx=3)
-            add_box(bm, sx, 0.72, -0.2, 0.48, 0.34, 0.48, mat_idx=8)
-            add_cylinder(bm, sx, 0.28, 0.75, 0.22, 0.56, segs=8, mat_idx=3)
+            add_box(bm, sx, 0.26, -0.15, 0.58, 0.52, 0.58, mat_idx=3)
+            add_box(bm, sx, 0.62, -0.15, 0.42, 0.20, 0.42, mat_idx=2)
         add_box(bm, 0.0, 0.62, 3.04, 0.86, 1.24, 0.08, mat_idx=3)
-        add_quad_sd(bm, (-0.7, 0.85, -2.14), (-0.7, 1.85, -2.14), (0.7, 1.85, -2.14), (0.7, 0.85, -2.14), 6)
-        add_cylinder(bm, 0.0, 1.72, 0.1, 0.42, 0.08, segs=12, mat_idx=7)
+        add_quad_sd(bm, (-0.7, 0.85, -2.16), (-0.7, 1.85, -2.16), (0.7, 1.85, -2.16), (0.7, 0.85, -2.16), 6)
+        # Люстра на цепи ДО САМОГО ПОТОЛКА (H=2.20 — не висит в воздухе!)
+        add_cylinder(bm, 0.0, 1.96, 0.1, 0.035, 0.48, segs=8, mat_idx=7)
+        add_cylinder(bm, 0.0, 1.72, 0.1, 0.42, 0.07, segs=12, mat_idx=7)
+        for k in range(6):
+            ang = k * math.pi / 3.0
+            add_cylinder(bm, math.cos(ang) * 0.40, 1.80, 0.1 + math.sin(ang) * 0.40, 0.03, 0.10, segs=6, mat_idx=5)
         lights = [((0.0, 1.65, 0.0), (0.92, 0.80, 0.56), 4.6), ((0.0, 1.2, -1.2), (0.75, 0.60, 0.40), 3.6)]
         tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.36, 0.33, 0.29))
         bm.free()
         from blender_cc0_props import stamp_prop
-        stamp_prop(tris, "chest", -1.45, 0.0, -1.50, scale=0.48, rot_y=0.5, ambient=(0.55, 0.48, 0.36))
-        stamp_prop(tris, "crate",  1.45, 0.0, -1.45, scale=0.46, rot_y=-0.3, ambient=(0.50, 0.44, 0.36))
-        stamp_prop(tris, "barrel", -1.55, 0.0, 1.35, scale=0.56, rot_y=0.2, ambient=(0.50, 0.44, 0.36))
-        stamp_prop(tris, "barrel",  1.55, 0.0, 1.35, scale=0.56, rot_y=1.1, ambient=(0.50, 0.44, 0.36))
+        stamp_prop(tris, "chest",  -1.60, 0.0, -1.52, scale=0.44, rot_y=0.5, ambient=(0.55, 0.48, 0.36))
+        stamp_prop(tris, "crate",   1.60, 0.0, -1.52, scale=0.42, rot_y=-0.3, ambient=(0.50, 0.44, 0.36))
+        stamp_prop(tris, "barrel", -1.52, 0.0,  1.25, scale=0.54, rot_y=0.2, ambient=(0.50, 0.44, 0.36))
+        stamp_prop(tris, "barrel",  1.52, 0.0,  1.25, scale=0.54, rot_y=1.1, ambient=(0.50, 0.44, 0.36))
+        stamp_prop(tris, "lantern", 0.92, 0.53, -0.85, scale=0.24, rot_y=0.2, ambient=(0.88, 0.72, 0.44))
         texs, meshes = merge_meshes_by_texture(tris)
         write_cff(os.path.join(mod_dir, cff_n), CffModel(textures=texs, meshes=meshes, build_bsp=True))
         walls = [(-1.35, -0.45, 1.35, -0.45), (1.35, -0.45, 1.35, 1.70), (1.35, 1.70, -1.35, 1.70), (-1.35, 1.70, -1.35, -0.45)]
@@ -704,7 +751,7 @@ def build_all_interiors(game_dir: str) -> list[str]:
             _write_loc_file(os.path.join(loc_dir, "store_spa.loc"), cff_n, pat_n, "store", locs)
         built.append(cff_n)
 
-    # --- C. 4 НОВЫХ 3D-ВЕРФИ (с моделью корабля на стапеле и чертёжным столом!) ---
+    # --- C. 4 НОВЫХ 3D-ВЕРФИ (резной чертёжный стол на ножках с AAA-макетом корабля на кильблоках!) ---
     sy_specs = [
         ("ShipYard_eng.cff", "Patch_ShipYard_eng.cff", "shipyard_eng.loc", "synd"),
         ("ShipYard_fra.cff", "Patch_ShipYard_fra.cff", "shipyard_fra.loc", "leag"),
@@ -716,28 +763,43 @@ def build_all_interiors(game_dir: str) -> list[str]:
         tex_names = ["gr_wood_dark.tga", pal["stone"], pal["beam"], pal["wood"], "gr_wood_beam.tga", "gr_window_blue.tga", pal["banner"], "gr_gold_metal.tga", "gr_iron_dark.tga"]
         bm = bmesh.new()
         _build_room_shell(bm, -2.2, 2.2, -2.3, 3.1, 2.25, 0, 1, 4)
-        # Чертёжный стол корабела (а прямо на столе — детализированный AAA-макет корабля из Poly Haven!)
-        add_box(bm, 0.0, 0.30, -0.85, 2.2, 0.60, 0.56, mat_idx=3)
-        # Боковые стеллажи с досками, штурвалом и якорем
-        add_box(bm, -1.85, 0.55, 0.1, 0.55, 1.1, 2.4, mat_idx=2)
-        add_box(bm,  1.85, 0.55, 0.1, 0.55, 1.1, 2.4, mat_idx=2)
-        add_cylinder(bm, 1.55, 1.25, -1.5, 0.44, 0.08, segs=12, mat_idx=3)  # штурвал на стене
-        add_box(bm, -1.55, 1.2, -1.9, 0.18, 0.95, 0.14, mat_idx=8)  # якорь
+        # Чертёжный стол корабела НА 4 ПРОЧНЫХ НОЖКАХ + нижняя полка-царга + 2 кильблока справа под макет корабля!
+        add_box(bm, 0.0, 0.40, -0.95, 2.15, 0.06, 0.58, mat_idx=3)
+        add_box(bm, 0.0, 0.13, -0.95, 1.92, 0.05, 0.44, mat_idx=2)
+        for lx_t in (-0.96, 0.96):
+            for lz_t in (-1.16, -0.74):
+                add_box(bm, lx_t, 0.19, lz_t, 0.09, 0.38, 0.09, mat_idx=2)
+        # Два резных кильблока-подставки для макета парусника правее центра (чтобы рядом был виден сам корабел!)
+        add_box(bm, -0.66, 0.45, -0.95, 0.06, 0.05, 0.20, mat_idx=2)
+        add_box(bm, -0.26, 0.45, -0.95, 0.06, 0.05, 0.20, mat_idx=2)
+        # Открытые боковые стеллажи с корабельными досками (без глухих коробов и висящего серого квадрата!)
+        for sx_w in (-1.88, 1.88):
+            for sz_w in (-1.0, 0.1, 1.2):
+                add_box(bm, sx_w, 0.62, sz_w, 0.08, 1.24, 0.08, mat_idx=2)
+            for py_w in (0.42, 0.84, 1.20):
+                add_box(bm, sx_w, py_w, 0.1, 0.44, 0.05, 2.30, mat_idx=3)
+        # Знамя верфи на задней стене + люстра на цепи до потолка
+        add_quad_sd(bm, (-1.65, 0.85, -2.24), (-1.65, 1.95, -2.24), (-0.85, 1.95, -2.24), (-0.85, 0.85, -2.24), 6)
+        add_quad_sd(bm, ( 0.85, 0.85, -2.24), ( 0.85, 1.95, -2.24), ( 1.65, 1.95, -2.24), ( 1.65, 0.85, -2.24), 6)
+        add_cylinder(bm, 0.0, 1.98, 0.0, 0.035, 0.54, segs=8, mat_idx=7)
+        add_cylinder(bm, 0.0, 1.72, 0.0, 0.44, 0.07, segs=12, mat_idx=7)
         add_box(bm, 0.0, 0.62, 3.04, 0.86, 1.24, 0.08, mat_idx=3)
         add_box(bm, 2.14, 1.2, 0.0, 0.06, 1.1, 1.2, mat_idx=5)  # окно на гавань
         lights = [((0.0, 1.75, 0.0), (0.85, 0.78, 0.62), 4.8), ((1.8, 1.2, 0.0), (0.55, 0.65, 0.78), 3.8)]
         tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.35, 0.33, 0.30))
         bm.free()
         from blender_cc0_props import stamp_prop
-        stamp_prop(tris, "moored_ship", 0.0, 0.62, -0.85, scale=1.15, rot_y=0.18, ambient=(0.56, 0.52, 0.46))
-        stamp_prop(tris, "barrel", -1.45, 0.0, 1.45, scale=0.56, rot_y=0.4, ambient=(0.50, 0.46, 0.40))
-        stamp_prop(tris, "crate",   1.45, 0.0, 1.45, scale=0.46, rot_y=-0.3, ambient=(0.50, 0.46, 0.40))
+        # Компактный резной AAA-макет парусника правее центра на кильблоках + светильник слева (и корабел виден отлично!)
+        stamp_prop(tris, "moored_ship", -0.46, 0.47, -0.95, scale=0.64, rot_y=0.25, ambient=(0.56, 0.52, 0.46))
+        stamp_prop(tris, "lantern",  0.82, 0.44, -0.95, scale=0.24, rot_y=0.3, ambient=(0.88, 0.72, 0.44))
+        stamp_prop(tris, "barrel", -1.42, 0.0, 1.55, scale=0.54, rot_y=0.4, ambient=(0.50, 0.46, 0.40))
+        stamp_prop(tris, "crate",   1.42, 0.0, 1.55, scale=0.44, rot_y=-0.3, ambient=(0.50, 0.46, 0.40))
         texs, meshes = merge_meshes_by_texture(tris)
         write_cff(os.path.join(mod_dir, cff_n), CffModel(textures=texs, meshes=meshes, build_bsp=True))
         walls = [(-1.45, -0.45, 1.45, -0.45), (1.45, -0.45, 1.45, 1.70), (1.45, 1.70, -1.45, 1.70), (-1.45, 1.70, -1.45, -0.45)]
         write_cff(os.path.join(mod_dir, pat_n), build_walkmesh_walls(walls))
         locs = [
-            (5, 0.000, 0.000, -1.400, 0.000, -0.65, 0.0, -0.60, 1.30, 0.10, 0.60, "none"),
+            (5, 0.360, 0.000, -1.460, 0.000, -0.65, 0.0, -0.65, 1.30, 0.10, 0.60, "none"),
             (4, 0.000, 0.000,  0.900, 3.142, -0.05, 0.0,  0.85, 0.10, 0.10, 0.10, "sea"),
             (1, 0.000, 0.000,  1.580, 3.142, -0.48, 0.0,  1.25, 0.96, 0.10, 0.70, "street"),
         ]
@@ -759,23 +821,42 @@ def build_all_interiors(game_dir: str) -> list[str]:
         _build_room_shell(bm, -2.5, 2.5, -2.6, 3.3, 2.65, 0, 1, 1)
         # Ковровая дорожка от входа к трону/столу губернатора
         add_quad_sd(bm, (-0.75, 0.01, -2.2), (0.75, 0.01, -2.2), (0.75, 0.01, 2.9), (-0.75, 0.01, 2.9), 4)
-        # 4 парадных колонны по флангам
+        # 4 парадных колонны с базами и капителями
         for cx in (-1.65, 1.65):
             for cz in (-1.2, 0.7):
+                add_cylinder(bm, cx, 0.12, cz, 0.24, 0.24, segs=10, mat_idx=1)
                 add_cylinder(bm, cx, 1.32, cz, 0.18, 2.60, segs=10, mat_idx=1)
                 add_box(bm, cx, 2.50, cz, 0.46, 0.20, 0.46, mat_idx=7)
-        # Резной стол и высокое кресло главы колонии (на уровне пола y=0, чтобы движок ставил NPC точно на стул!)
-        add_box(bm, 0.0, 0.28, -1.10, 1.75, 0.48, 0.48, mat_idx=3)
-        add_box(bm, 0.0, 0.56, -1.85, 0.72, 1.05, 0.20, mat_idx=2)
+        # Резной парадный стол высоты y=0.35 (чтобы сидящего губернатора было отлично видно по грудь, а не одну голову!)
+        add_box(bm, 0.0, 0.35, -1.10, 1.82, 0.06, 0.54, mat_idx=2)
+        add_box(bm, -0.68, 0.16, -1.10, 0.36, 0.32, 0.44, mat_idx=3)
+        add_box(bm,  0.68, 0.16, -1.10, 0.36, 0.32, 0.44, mat_idx=3)
+        add_box(bm,  0.00, 0.19, -1.24, 1.04, 0.28, 0.06, mat_idx=3)
+        add_cylinder(bm, 0.58, 0.42, -1.06, 0.04, 0.08, segs=8, mat_idx=7)  # золотой подсвечник
+        # Кресло-трон с сиденьем, ножками и подлокотниками
+        add_box(bm, 0.0, 0.22, -1.68, 0.62, 0.08, 0.48, mat_idx=4)
+        add_box(bm, 0.0, 0.56, -1.90, 0.66, 1.08, 0.12, mat_idx=2)
+        for sx_c in (-0.28, 0.28):
+            add_box(bm, sx_c, 0.11, -1.48, 0.07, 0.22, 0.07, mat_idx=2)
+            add_box(bm, sx_c, 0.35, -1.68, 0.07, 0.07, 0.48, mat_idx=2)
         # Огромные знамёна и витражи за спиной
         add_quad_sd(bm, (-1.9, 0.65, -2.54), (-1.9, 2.35, -2.54), (-0.8, 2.35, -2.54), (-0.8, 0.65, -2.54), 6)
         add_quad_sd(bm, ( 0.8, 0.65, -2.54), ( 0.8, 2.35, -2.54), ( 1.9, 2.35, -2.54), ( 1.9, 0.65, -2.54), 6)
         add_box(bm, 0.0, 1.55, -2.54, 1.2, 1.45, 0.06, mat_idx=5)
+        # Парадная люстра с цепью ДО ПОТОЛКА (H=2.65) и 8 свечами!
+        add_cylinder(bm, 0.0, 2.35, -0.2, 0.04, 0.62, segs=8, mat_idx=7)
         add_cylinder(bm, 0.0, 2.05, -0.2, 0.68, 0.08, segs=14, mat_idx=7)
+        for k in range(8):
+            ang = k * math.pi / 4.0
+            add_cylinder(bm, math.cos(ang) * 0.64, 2.14, -0.2 + math.sin(ang) * 0.64, 0.035, 0.12, segs=6, mat_idx=5)
         add_box(bm, 0.0, 0.65, 3.24, 0.96, 1.30, 0.09, mat_idx=3)
         lights = [((0.0, 1.95, -0.2), (0.95, 0.84, 0.60), 5.6), ((0.0, 1.50, -2.0), (0.85, 0.70, 0.46), 4.5)]
         tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.35, 0.32, 0.28))
         bm.free()
+        from blender_cc0_props import stamp_prop
+        # Сундук на чистом видном месте у задней стены между троном и колонной (не перекрыт колонной!)
+        stamp_prop(tris, "chest",  -1.02, 0.0, -2.08, scale=0.44, rot_y=0.35, ambient=(0.55, 0.48, 0.36))
+        stamp_prop(tris, "lantern", -0.58, 0.39, -1.06, scale=0.22, rot_y=0.2, ambient=(0.88, 0.72, 0.44))
         texs, meshes = merge_meshes_by_texture(tris)
         write_cff(os.path.join(mod_dir, cff_n), CffModel(textures=texs, meshes=meshes, build_bsp=True))
         locs = [
@@ -799,12 +880,19 @@ def build_all_interiors(game_dir: str) -> list[str]:
         add_box(bm, sx * 2.25, 1.30, -2.30, 0.72, 2.60, 0.72, mat_idx=1, rot_z=math.pi / 4)
         add_box(bm, sx * 2.25, 1.30,  3.00, 0.72, 2.60, 0.72, mat_idx=1, rot_z=math.pi / 4)
     add_quad_sd(bm, (-0.95, 0.01, -2.2), (0.95, 0.01, -2.2), (0.95, 0.01, 2.9), (-0.95, 0.01, 2.9), 7)
-    # Компактный круглый стол Совета с золотой астролябией и кресло Архилоцмана на ровном полу!
-    add_cylinder(bm, 0.0, 0.26, -0.78, 0.52, 0.07, segs=12, mat_idx=3)
-    add_cylinder(bm, 0.0, 0.12, -0.78, 0.16, 0.24, segs=8, mat_idx=2)
-    add_cone(bm, 0.24, 0.40, -0.78, 0.11, 0.02, 0.20, segs=8, mat_idx=6)  # золотая астролябия сбоку на столе
-    # Трон-кресло Архилоцмана чуть глубже и знамёна Братства Туманов
-    add_box(bm, 0.0, 0.52, -1.78, 0.66, 0.98, 0.20, mat_idx=2)
+    # Компактный круглый стол Совета с золотой астролябией и полноценное кресло Архилоцмана на полу!
+    add_cylinder(bm, 0.0, 0.30, -0.78, 0.54, 0.06, segs=14, mat_idx=3)
+    add_cylinder(bm, 0.0, 0.14, -0.78, 0.16, 0.28, segs=10, mat_idx=2)
+    add_cylinder(bm, 0.0, 0.03, -0.78, 0.34, 0.06, segs=12, mat_idx=2)
+    add_cone(bm, 0.24, 0.43, -0.78, 0.11, 0.02, 0.20, segs=8, mat_idx=6)  # золотая астролябия сбоку на столе
+    # Трон-кресло Архилоцмана с сиденьем, ножками и подлокотниками + люстра на цепи до потолка
+    add_box(bm, 0.0, 0.24, -1.62, 0.62, 0.08, 0.46, mat_idx=7)
+    add_box(bm, 0.0, 0.56, -1.84, 0.66, 1.08, 0.12, mat_idx=2)
+    for sx_b in (-0.28, 0.28):
+        add_box(bm, sx_b, 0.12, -1.44, 0.07, 0.24, 0.07, mat_idx=2)
+        add_box(bm, sx_b, 0.38, -1.62, 0.07, 0.07, 0.44, mat_idx=2)
+    add_cylinder(bm, 0.0, 2.30, -0.20, 0.04, 0.62, segs=8, mat_idx=6)
+    add_cylinder(bm, 0.0, 2.00, -0.20, 0.58, 0.07, segs=14, mat_idx=6)
     add_quad_sd(bm, (-1.85, 0.65, -2.54), (-1.85, 2.15, -2.54), (-0.82, 2.15, -2.54), (-0.82, 0.65, -2.54), 4)
     add_quad_sd(bm, ( 0.82, 0.65, -2.54), ( 0.82, 2.15, -2.54), ( 1.85, 2.15, -2.54), ( 1.85, 0.65, -2.54), 4)
     # Арочное окно с видом на туманное море
@@ -813,6 +901,9 @@ def build_all_interiors(game_dir: str) -> list[str]:
     lights = [((0.0, 1.85, -0.4), (0.82, 0.86, 0.96), 5.6), ((0.0, 1.35, -1.4), (0.98, 0.72, 0.45), 4.6), ((0.0, 1.75, 1.6), (0.75, 0.72, 0.68), 4.6)]
     tris = bmesh_to_cff_tris(bm, tex_names, lights=lights, ambient=(0.30, 0.31, 0.35))
     bm.free()
+    from blender_cc0_props import stamp_prop
+    stamp_prop(tris, "chest", -1.78, 0.0, 1.65, scale=0.46, rot_y=0.4, ambient=(0.46, 0.44, 0.42))
+    stamp_prop(tris, "lantern", -0.26, 0.34, -0.78, scale=0.22, rot_y=0.2, ambient=(0.88, 0.74, 0.46))
     texs, meshes = merge_meshes_by_texture(tris)
     write_cff(os.path.join(mod_dir, "Beltrophouse.cff"), CffModel(textures=texs, meshes=meshes, build_bsp=True))
     walls_b = [(-1.85, -0.22, 1.85, -0.22), (1.85, -0.22, 1.85, 2.75), (1.85, 2.75, -1.85, 2.75), (-1.85, 2.75, -1.85, -0.22)]
@@ -1004,18 +1095,15 @@ def build_island_sea_3d(game_dir: str, isl: IslandSpec) -> dict:
     )
     bm.free()
 
-    # ХУДОЖЕСТВЕННЫЕ CC0 ФОТОСКАНЫ СКАЛ И УТЁСОВ (POLY HAVEN) — чисто обрамляют бухту без клиппинга с фортом!
+    # ХУДОЖЕСТВЕННЫЕ ЗАМКНУТЫЕ CC0 ФОТОСКАНЫ СКАЛ (coast_rocks_05 — без просвечивающих с тыла односторонних корок cliff2!)
     from blender_cc0_props import stamp_prop
-    # 2 мощных скальных утёса-мыса по флангам бухты (свободно отодвинуты от форта и маяка!)
-    stamp_prop(tris, "cliff2", -12.6, -0.55, 10.6, scale=(9.2, 7.6, 9.2), rot_y=0.55)
-    stamp_prop(tris, "cliff2",  12.8, -0.55, 10.4, scale=(9.2, 7.6, 9.2), rot_y=-0.75)
-    # 2 больших скальных массива на флангах и за горой острова
-    stamp_prop(tris, "cliff1", -16.0, -0.45, -3.5, scale=(14.0, 11.0, 14.0), rot_y=1.4)
-    stamp_prop(tris, "cliff1",  16.0, -0.45, -4.0, scale=(14.0, 11.0, 14.0), rot_y=-1.2)
-    # 4 прибрежных рифа/камня у береговой линии
-    for r_ang in (0.12, 2.98, 4.10, 5.35):
+    # Два мощных замкнутых скальных мыса по флангам бухты (чисто отодвинуты от форта и маяка!)
+    stamp_prop(tris, "rock", -14.2, -0.55, 11.4, scale=(10.5, 6.2, 9.5), rot_y=0.45)
+    stamp_prop(tris, "rock",  14.4, -0.55, 11.2, scale=(10.5, 6.2, 9.5), rot_y=-0.65)
+    # Прибрежные рифы и замкнутые утёсы по периметру острова
+    for r_ang in (0.05, 3.05, 4.05, 5.45):
         rr = base_r * 0.88
-        stamp_prop(tris, "rock", math.cos(r_ang) * rr, -0.45, math.sin(r_ang) * rr, scale=(5.8, 4.2, 5.8), rot_y=r_ang)
+        stamp_prop(tris, "rock", math.cos(r_ang) * rr, -0.48, math.sin(r_ang) * rr, scale=(7.2, 4.8, 7.2), rot_y=r_ang)
 
     texs, meshes = merge_meshes_by_texture(tris, max_verts_per_mesh=6500)
     out_p = os.path.join(game_dir, "RESOURCE", "MODELS", f"{isl.id}.cff")
