@@ -30,7 +30,7 @@ def _classify_wav_filter(name_lower: str) -> str | None:
             "equalizer=f=220:t=q:w=1.1:g=2.5,"
             "treble=g=2.8:f=4200:w=0.7,"
             "acompressor=threshold=-16dB:ratio=3.0:attack=4:release=140:makeup=3.0,"
-            "alimiter=limit=0.94:attack=2:release=50"
+            "alimiter=limit=0.93:level=false:attack=2:release=50"
         )
     # 2. Попадания ядер, треск корпуса/мачт/парусов, падение якоря
     if any(k in name_lower for k in ("hulldamage", "mastdamage", "fortdamage", "forthit", "earthhit", "shiponrock", "damage", "yakordrop", "saildamage", "balls", "chain", "grapes")):
@@ -39,16 +39,25 @@ def _classify_wav_filter(name_lower: str) -> str | None:
             "equalizer=f=1800:t=q:w=1.2:g=3.0,"
             "treble=g=2.2:f=4800:w=0.7,"
             "acompressor=threshold=-15dB:ratio=2.6:attack=3:release=110:makeup=2.2,"
-            "alimiter=limit=0.93:attack=2:release=40"
+            "alimiter=limit=0.92:level=false:attack=2:release=40"
         )
     # 3. Сабли, клинки, абордаж и звон монет — чистый металлический верх!
-    if any(k in name_lower for k in ("sword", "swsw", "swair", "money", "paymoney", "gunready")):
+    if any(k in name_lower for k in ("sword", "swsw", "swair", "money", "paymoney")):
         return (
             "highpass=f=140,"
             "equalizer=f=3200:t=q:w=1.3:g=4.2,"
             "treble=g=3.2:f=6000:w=0.7,"
             "acompressor=threshold=-16dB:ratio=2.4:attack=2:release=80:makeup=2.0,"
-            "alimiter=limit=0.92:attack=2:release=35"
+            "alimiter=limit=0.91:level=false:attack=2:release=35"
+        )
+    # 3б. Боевые голосовые команды экипажа на палубе (_GunReadyL/R, _NotReady, _Set_Up, _strike_down, _Abandon*)
+    if any(k in name_lower for k in ("gunready", "notready", "set_up", "strike_down", "gotcha", "abandon")):
+        return (
+            "highpass=f=90,"
+            "bass=g=2.0:f=150:w=0.8,"
+            "equalizer=f=2600:t=q:w=1.2:g=2.2,"
+            "acompressor=threshold=-18dB:ratio=2.5:attack=4:release=110:makeup=2.5,"
+            "alimiter=limit=0.89:level=false:attack=2:release=40"
         )
     # 4. Океан, ветер, дождь, огонь, камин, чайки — тёплый чистый эмбиент без «песка» 2000 года
     if any(k in name_lower for k in ("ocean", "rain", "wind", "fire", "fakel", "splash", "seagull", "sinking", "friction", "tornado")):
@@ -57,7 +66,7 @@ def _classify_wav_filter(name_lower: str) -> str | None:
             "bass=g=2.5:f=110:w=0.8,"
             "equalizer=f=2800:t=q:w=1.0:g=-1.5,"
             "treble=g=1.4:f=5500:w=0.8,"
-            "alimiter=limit=0.90:attack=5:release=80"
+            "alimiter=limit=0.89:level=false:attack=5:release=80"
         )
     return None
 
@@ -90,7 +99,7 @@ def _process_mp3(job: tuple[Path, Path]) -> bool:
         "treble=g=2.2:f=7500:w=0.8,"
         "extrastereo=m=1.28,"
         "acompressor=threshold=-16dB:ratio=2.2:attack=12:release=180:makeup=1.6,"
-        "alimiter=limit=0.94:attack=4:release=60"
+        "alimiter=limit=0.93:level=false:attack=4:release=60"
     )
     r = subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-af", af,

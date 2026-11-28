@@ -377,6 +377,8 @@ class GoldenReachStoryBuilder:
         self.boot_commands: list[str] = []
         self.retired_npcs: list[str] = []
         self.renamed_stock_npcs: dict[str, tuple[str, str | None]] = {}  # pid -> (new_ru_name, optional_dlg_stem)
+        self.cleanup_dialog_prefixes: set[str] = set()
+        self.cleanup_stock_records: bool = True
         self.design_tags: dict[str, dict] = {}
         self.start_ship_name: str | None = None
 
@@ -401,6 +403,20 @@ class GoldenReachStoryBuilder:
         stem = nme_src.stem
         self.files[rel_dir / f"{stem}.nme"] = ru_name.encode(CP)
         self.files[rel_dir / f"{stem}.txt"] = ru_desc.encode(CP)
+
+    def set_item_text(self, desc_stem: str, ru_name: str | None, ru_desc: str | None) -> None:
+        """Обновить .nme/.txt предмета в TEXTS/RUSSIAN/GOODS/ITEMS без привязки к item_id."""
+        if ru_name is not None:
+            nme_src = resolve_ci(self.src, f"TEXTS/RUSSIAN/GOODS/ITEMS/{desc_stem}.nme")
+            self.files[nme_src.relative_to(self.src)] = sanitize_text(ru_name).encode(CP)
+        if ru_desc is not None:
+            txt_src = resolve_ci(self.src, f"TEXTS/RUSSIAN/GOODS/ITEMS/{desc_stem}.txt")
+            self.files[txt_src.relative_to(self.src)] = sanitize_text(ru_desc).encode(CP)
+
+    def set_ship_text(self, ship_stem: str, ru_desc: str) -> None:
+        """Обновить описание корабля в TEXTS/RUSSIAN/GOODS/SHIPS/<ship_stem>.txt."""
+        txt_src = resolve_ci(self.src, f"TEXTS/RUSSIAN/GOODS/SHIPS/{ship_stem}.txt")
+        self.files[txt_src.relative_to(self.src)] = sanitize_text(ru_desc).encode(CP)
 
     def rename_start_ship(self, ru_name: str, ship_class: str | None = None) -> None:
         clean = sanitize_text(ru_name)
@@ -531,6 +547,7 @@ class GoldenReachStoryBuilder:
     def retire_stock_npc(self, person_id: str) -> None:
         if person_id not in self.retired_npcs:
             self.retired_npcs.append(person_id)
+        self.cleanup_dialog_prefixes.add(person_id.lower())
 
     def rework_stock_npc(self, person_id: str, new_ru_name: str, dialog_name: str | None = None) -> DialogBuilder | None:
         """Переименовать стокового NPC прямо в .mtx и при необходимости создать для него полностью новый диалог .d."""
@@ -540,6 +557,7 @@ class GoldenReachStoryBuilder:
             raise ValueError(f"Новое имя >= 32 байт для {person_id}: {clean!r}")
         self.renamed_stock_npcs[person_id] = (clean, dialog_name)
         if dialog_name:
+            self.cleanup_dialog_prefixes.add(person_id.lower())
             return self.dialog(person_id, dialog_name)
         return None
 
@@ -824,11 +842,48 @@ class GoldenReachStoryBuilder:
                 tmp.replace(dst_path)
             written += 1
 
+        # Полная очистка всех старых и лишних .d файлов 1-й части (DIALOGS/ и INI/DIALOGS/)
+        # Все активные NPC кампании генерируют свои .d; мёртвые/дублирующие файлы 1-й части удаляются.
+        keep_dialogs_lower = {
+            rel.name.lower()
+            for rel in self.files
+            if rel.suffix.lower() == ".d"
+        }
+        removed_old_dialogs = 0
+        for dsub in (self.dst / "DIALOGS", self.dst / "INI" / "DIALOGS"):
+            if not dsub.is_dir():
+                continue
+            for p in list(dsub.glob("*.d")):
+                if p.name.lower() not in keep_dialogs_lower:
+                    try:
+                        p.chmod(0o666)
+                    except OSError:
+                        pass
+                    p.unlink()
+                    removed_old_dialogs += 1
+
+        # Очистка устаревших неиспользуемых записей журнала 1-й части в TEXTS/RECORDS/
+        removed_old_records = 0
+        if self.cleanup_stock_records:
+            rec_dir = self.dst / "TEXTS" / "RECORDS"
+            keep_rec_lower = {f"{rid}.rcd".lower() for rid in self.records}
+            if rec_dir.is_dir():
+                for p in list(rec_dir.glob("*.rcd")):
+                    if p.name.lower() not in keep_rec_lower:
+                        try:
+                            p.chmod(0o666)
+                        except OSError:
+                            pass
+                        p.unlink()
+                        removed_old_records += 1
+
         return {
             "files_written": written,
             "npcs": len(self.npcs),
             "reworked_stock_npcs": len(self.renamed_stock_npcs),
             "retired_stock_npcs": len(self.retired_npcs),
+            "removed_old_dialogs": removed_old_dialogs,
+            "removed_old_records": removed_old_records,
             "ships": len(self.ships),
             "dialogs": len(self.dialogs),
             "actions": len(self.actions),

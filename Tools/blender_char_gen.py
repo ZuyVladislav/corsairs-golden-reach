@@ -48,6 +48,24 @@ UV_QUADS: dict[int, tuple[float, float, float, float]] = {
 }
 
 
+def _pack_char_normal(nx: float, ny: float, nz: float) -> tuple[int, int, int]:
+    """Упаковывает единичную вершинную нормаль персонажа Storm 1.0 в signed int8 (0..255).
+    В анимированных .cff (character_mode=True) байты v[5..7] — это именно (nx, ny, nz) в signed int8,
+    направленные по (v1-v0)x(v2-v0), для динамического DX7-освещения!"""
+    ln = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if ln < 1e-8:
+        nx, ny, nz = 0.0, 1.0, 0.0
+    else:
+        nx /= ln
+        ny /= ln
+        nz /= ln
+    return (
+        int(round(max(-127.0, min(127.0, nx * 127.0)))) & 0xFF,
+        int(round(max(-127.0, min(127.0, ny * 127.0)))) & 0xFF,
+        int(round(max(-127.0, min(127.0, nz * 127.0)))) & 0xFF,
+    )
+
+
 def _smooth_subdivide_segment(mesh: CffMesh, *, levels: int = 1) -> CffMesh:
     """Мягко сглаживает органический сегмент персонажа (head/body/arm/leg) через Blender Subdivision Surface,
     превращая угловатую куклу 2000 года в гладкую 3D-фигуру с сохранением UV и всех anim_frames!"""
@@ -130,11 +148,11 @@ def _smooth_subdivide_segment(mesh: CffMesh, *, levels: int = 1) -> CffMesh:
                 if idx is None:
                     co = em.vertices[vi].co
                     no = em.vertices[vi].normal
-                    lit = max(0.74, min(0.98, 0.84 + 0.14 * abs(no.y)))
-                    rgb = (int(round(lit * 246)), int(round(lit * 242)), int(round(lit * 236)))
+                    # Нативная signed int8 нормаль (v1-v0)x(v2-v0) — убирает чёрные голени/сапоги и даёт плавный DX7-свет!
+                    n_packed = _pack_char_normal(float(no.x), float(no.y), float(no.z))
                     idx = len(new_verts)
                     vert_map[k] = idx
-                    new_verts.append((float(co.x), float(co.y), float(co.z), u, v, rgb[0], rgb[1], rgb[2]))
+                    new_verts.append((float(co.x), float(co.y), float(co.z), u, v, n_packed[0], n_packed[1], n_packed[2]))
                 tri_idx.append(idx)
             new_faces.append((tri_idx[0], tri_idx[1], tri_idx[2]))
 
@@ -517,18 +535,22 @@ def _bmesh_to_bone_mesh(bm, f0, tex_index: int, name: str) -> CffMesh:
     for f in bm.faces:
         if len(f.loops) != 3:
             continue
-        idxs = []
-        n_sd = (f.normal.x, f.normal.z, f.normal.y)
-        # Ровное симметричное освещение аддонов (без Z-fighting-пятен между лицевой и обратной стороной!)
-        lit = max(0.72, min(0.96, 0.80 + 0.14 * abs(n_sd[1])))
-        rgb = (int(round(lit * 244)), int(round(lit * 240)), int(round(lit * 234)))
+        tri_lpts = []
+        tri_uvs = []
         for lp in (f.loops[0], f.loops[2], f.loops[1]):
             co = lp.vert.co
             wpt = (co.x, co.z, co.y)
-            lpt = _inv_transform_to_bone(wpt, f0)
-            uv = (float(lp[uv_layer].uv[0]), float(lp[uv_layer].uv[1])) if uv_layer else (0.2, 0.2)
+            tri_lpts.append(_inv_transform_to_bone(wpt, f0))
+            tri_uvs.append((float(lp[uv_layer].uv[0]), float(lp[uv_layer].uv[1])) if uv_layer else (0.2, 0.2))
+        # Точная локальная нормаль грани по обмотке (l1-l0)x(l2-l0) в формате signed int8 Storm 1.0!
+        a, b, c = tri_lpts
+        ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+        n_packed = _pack_char_normal(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+        idxs = []
+        for lpt, uv in zip(tri_lpts, tri_uvs):
             idxs.append(len(verts))
-            verts.append((lpt[0], lpt[1], lpt[2], uv[0], uv[1], rgb[0], rgb[1], rgb[2]))
+            verts.append((lpt[0], lpt[1], lpt[2], uv[0], uv[1], n_packed[0], n_packed[1], n_packed[2]))
         faces.append((idxs[0], idxs[1], idxs[2]))
     return CffMesh(name=name, tex_index=tex_index, vertices=verts, faces=faces, anim_frames=[], unknown_flag=1)
 
@@ -685,21 +707,21 @@ def main():
         # Особые капитаны и союзники
         ("Maurikio.cff",      "gr_hat_leag.tga",    "broad",    "captain", True,  True,  False),
         ("Ulsson.cff",        "gr_hat_mist.tga",    "broad",    "captain", False, True,  False),
-        # ВСЕ трактирщики (новый 3D-берет/шапка + объёмный кожаный фартук + гладкое тело!)
-        ("traktir_man.cff",   "gr_hat_tavern.tga",  "beret",    "apron",   False, False, False),
-        ("traktirman2.cff",   "gr_hat_tavern.tga",  "beret",    "apron",   False, False, False),
-        ("traktirman3.cff",   "gr_hat_tavern.tga",  "beret",    "apron",   False, False, False),
-        ("traktir_pir.cff",   "gr_hat_tavern.tga",  "beret",    "apron",   False, False, False),
-        ("traktir_pir2.cff",  "gr_hat_tavern.tga",  "beret",    "apron",   False, False, False),
-        # ВСЕ торговцы и корабелы
+        # ВСЕ трактирщики (гладкое тело + кожаный фартук в HD-текстуре + 3D-берет, без оттопыренной 3D-доски!)
+        ("traktir_man.cff",   "gr_hat_tavern.tga",  "beret",    "none",    False, False, False),
+        ("traktirman2.cff",   "gr_hat_tavern.tga",  "beret",    "none",    False, False, False),
+        ("traktirman3.cff",   "gr_hat_tavern.tga",  "beret",    "none",    False, False, False),
+        ("traktir_pir.cff",   "gr_hat_tavern.tga",  "beret",    "none",    False, False, False),
+        ("traktir_pir2.cff",  "gr_hat_tavern.tga",  "beret",    "none",    False, False, False),
+        # ВСЕ торговцы и корабелы (без жёсткой плоской доски-фартука!)
         ("negotiant3.cff",    "gr_hat_merch.tga",   "broad",    "noble",   False, False, False),
         ("negotiant4.cff",    "gr_hat_merch.tga",   "beret",    "noble",   False, False, False),
-        ("shopman_pir.cff",   "gr_hat_merch.tga",   "beret",    "apron",   False, False, False),
-        ("shopman_pir2.cff",  "gr_hat_merch.tga",   "beret",    "apron",   False, False, False),
-        ("shipmaster.cff",    "gr_hat_tavern.tga",  "beret",    "apron",   False, False, False),
-        ("shipmas_bl_gr.cff", "gr_hat_tavern.tga",  "beret",    "apron",   False, False, False),
-        ("shipmas_pir.cff",   "gr_hat_tavern.tga",  "beret",    "apron",   False, False, False),
-        ("shipmas_yel_b.cff", "gr_hat_tavern.tga",  "beret",    "apron",   False, False, False),
+        ("shopman_pir.cff",   "gr_hat_merch.tga",   "beret",    "none",    False, False, False),
+        ("shopman_pir2.cff",  "gr_hat_merch.tga",   "beret",    "none",    False, False, False),
+        ("shipmaster.cff",    "gr_hat_tavern.tga",  "beret",    "none",    False, False, False),
+        ("shipmas_bl_gr.cff", "gr_hat_tavern.tga",  "beret",    "none",    False, False, False),
+        ("shipmas_pir.cff",   "gr_hat_tavern.tga",  "beret",    "none",    False, False, False),
+        ("shipmas_yel_b.cff", "gr_hat_tavern.tga",  "beret",    "none",    False, False, False),
         # Гвардия и солдаты 4 новых сил
         ("Soldier_Eng.cff",   "gr_hat_synd.tga",    "tricorne", "none",    True,  False, False),
         ("Soldier_Eng1.cff",  "gr_hat_synd.tga",    "tricorne", "none",    True,  False, False),

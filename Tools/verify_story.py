@@ -1,15 +1,19 @@
-"""Строгий статический валидатор кампании «Корсары: Золотой Предел».
+"""Строгий статический валидатор кампании «Корсары II: Золотой Предел».
 
 Проверяет:
-1. 100% валидность всех диалогов .d, экшенов .a (<= 760 б), квестов .ql, NPC .mtx, кораблей .shp и записей .rcd.
+1. 100% валидность всех сгенерированных диалогов .d, экшенов .a (<= 760 б), квестов .ql, NPC .mtx, кораблей .shp и записей .rcd.
 2. BFS-достижимость всех сюжетных и побочных топиков (GR_M01..GR_M30 и GR_S01..GR_S24) от стартовых активных узлов.
-3. Отсутствие запрещенных глифов шрифта Sea Dogs 1.061 (Ё, ё, «, », —, –, …).
-4. Отсутствие старых стоковых имен и фракций (Белтроп, Хайрок, Джереми, Англия/Франция/Испания) в сгенерированных диалогах, записях журнала и interface.ini.
+3. Отсутствие запрещенных глифов шрифта Sea Dogs 1.061 (Ё, ё, «, », —, –, …) во ВСЕХ текстах целевой игры.
+4. Полный сквозной аудит реальной папки target_game/RESOURCE/:
+   - У каждого активного NPC (.mtx с непустым островом) есть валидный .d с непустым node_greeting.
+   - У переработанных NPC нет лишних старых дублей .d (типа *_bad_event.d, *_leaving.d, *_brother.d, *_1st_letter.d).
+   - 0 упоминаний старого сеттинга 1-й части во всех активных диалогах, GOODS/ITEMS, GOODS/SHIPS, RECORDS, interface.ini, credits.ini.
+   - Intro.ani, Intro_new.ani, Hero_depart.ani не содержат старых сцен 1-й части (Scene1..Scene12 / Hero_dep1..2).
+   - logo1.avi и logo2.avi валидные Cinepak AVI (640x480, cvid, pcm_s16le, fccHandler(auds)==0, компактный размер).
 5. Наличие всех 3D-моделей, карт, флагов и текстур, на которые ссылается кампания и WorldAtlas.
 """
 from __future__ import annotations
 
-import os
 import re
 import struct
 import sys
@@ -23,11 +27,50 @@ for p in (str(SCRIPT_DIR), str(ROOT_DIR)):
         sys.path.insert(0, p)
 
 from Design.WorldAtlas import ISLANDS
-from story_sdk import FORBIDDEN_CHARS, GoldenReachStoryBuilder, decode_action
+from story_sdk import FORBIDDEN_CHARS, GoldenReachStoryBuilder
 from story_builder import _build_main_campaign, _build_side_contracts, _setup_items_and_stock_cast
 
 
-LEGACY_WORDS = ("белтроп", "хайрок", "джереми", "виндем", "англичан", "француз", "испанц", "малькольм шарп")
+LEGACY_WORDS = (
+    "белтроп", "хайрок", "бельфлор", "омори", "авиль", "баллена", "тендэйл", "тендейл",
+    "каймано", "синистр", "иткал", "керрат", "джереми", "виндэм", "виндем",
+    "англичан", "английск", "англии", "англию", "француз", "испанц", "испанск", "испани",
+    "малькольм", "малcolm", "мортонс", "меркадал", "де бижу", "монферра", "мунтрал",
+    "ульссон", "портсмут", "ла-рошел", "европ", "кариб",
+)
+
+
+def _check_avi_header(path: Path, max_mb: float) -> list[str]:
+    errs: list[str] = []
+    if not path.is_file():
+        return [f"Отсутствует видео {path.name}"]
+    sz = path.stat().st_size
+    if sz < 20_000:
+        errs.append(f"Видео {path.name} слишком маленькое ({sz} б)")
+    if sz > max_mb * 1024 * 1024:
+        errs.append(f"Видео {path.name} раздуто: {sz / 1024 / 1024:.2f} МБ > {max_mb} МБ")
+    hdr = path.read_bytes()[:16384]
+    if hdr[:4] != b"RIFF" or hdr[8:12] != b"AVI ":
+        return errs + [f"{path.name}: не RIFF AVI"]
+    if b"odml" in hdr or b"dmlh" in hdr:
+        errs.append(f"{path.name}: содержит OpenDML (odml/dmlh), требуется чистый AVI 1.0")
+    if b"cvid" not in hdr:
+        errs.append(f"{path.name}: не Cinepak (cvid)")
+    avih_i = hdr.find(b"avih")
+    if avih_i >= 0 and avih_i + 64 <= len(hdr):
+        vals = struct.unpack_from("<14I", hdr, avih_i + 8)
+        w, h, streams = vals[8], vals[9], vals[6]
+        if (w, h) != (640, 480):
+            errs.append(f"{path.name}: разрешение {w}x{h} != 640x480")
+        if streams < 1:
+            errs.append(f"{path.name}: streams={streams}")
+    # Проверка auds strh fccHandler == 0 (если есть аудиопоток)
+    auds_i = hdr.find(b"auds")
+    if auds_i >= 0 and auds_i + 8 <= len(hdr):
+        handler = hdr[auds_i + 4 : auds_i + 8]
+        if handler != b"\x00\x00\x00\x00":
+            errs.append(f"{path.name}: auds fccHandler={handler!r} != 0 (нестандартный для MCI)")
+    return errs
 
 
 def verify_story(base_game: Path, target_game: Path) -> dict:
@@ -39,7 +82,7 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
 
     errors: list[str] = []
 
-    # 1. Проверка запрещенных символов и следов старого сеттинга во всех диалогах и записях
+    # 1. Проверка запрещенных символов и следов старого сеттинга во всех сгенерированных диалогах и записях
     for key, dlg in c.dialogs.items():
         rendered = dlg.render()
         bad = FORBIDDEN_CHARS & set(rendered)
@@ -72,7 +115,6 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
                 ref = f"{dlg.full_name}:{nid}:{ch.link_id}".lower()
                 if ch.active == 1:
                     initially_active.add(ref)
-                # Собираем экшены, достижимые из выбора этого линка (включая дочерний узел!)
                 acts: set[str] = set()
                 if ch.action:
                     acts.add(ch.action)
@@ -107,12 +149,10 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
             if act in visited_actions:
                 continue
             visited_actions.add(act)
-            # Все ссылки, включаемые самим экшеном
             for nlk in action_enables_links.get(act, ()):
                 if nlk not in reachable_links:
                     reachable_links.add(nlk)
                     q.append(nlk)
-            # Все колбэки запущенных квестовых линий
             for sid in action_starts_ql.get(act, ()):
                 for cb in ql_callbacks.get(sid, ()):
                     for nlk in action_enables_links.get(cb, ()):
@@ -120,7 +160,6 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
                             reachable_links.add(nlk)
                             q.append(nlk)
 
-    # Проверяем, остались ли недостижимые скрытые топики в node_greeting
     unreachable = []
     for dlg in c.dialogs.values():
         ng = dlg.nodes.get("node_greeting")
@@ -136,6 +175,7 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
     # 3. Проверка целевой игровой папки (если уже собрана)
     res_dir = target_game / "RESOURCE"
     missing_3d = []
+    active_npc_checked = 0
     if res_dir.is_dir():
         for isl in ISLANDS:
             if not (res_dir / "MODELS" / f"{isl.id}.cff").is_file():
@@ -157,8 +197,93 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
         ):
             if not (res_dir / req).is_file():
                 missing_3d.append(req)
-    if missing_3d:
-        errors.append(f"Отсутствуют 3D-ресурсы: {missing_3d[:10]}")
+        if missing_3d:
+            errors.append(f"Отсутствуют 3D-ресурсы: {missing_3d[:10]}")
+
+        # 3б. Сквозной аудит ВСЕХ активных NPC на диске (непустой node_greeting, 0 старых дублей .d, 0 слов 1-й части)
+        dlg_dir = res_dir / "DIALOGS"
+        dlg_by_lower = {p.name.lower(): p for p in dlg_dir.glob("*.d")} if dlg_dir.is_dir() else {}
+        for mtx in sorted((res_dir / "CHARACTERS").glob("*.mtx")):
+            raw = mtx.read_bytes()
+            if len(raw) < 0x390:
+                continue
+            isl = raw[0x348:0x368].split(b"\0", 1)[0].decode("cp1251", "replace")
+            loc = struct.unpack_from("<I", raw, 0x388)[0]
+            if not isl or loc in (0, 8) or mtx.stem == "Nicolas Sharp":
+                continue
+            active_npc_checked += 1
+            dlg_field = raw[0x308:0x328].split(b"\0", 1)[0].decode("cp1251", "replace")
+            if not dlg_field:
+                continue
+            d_stem = dlg_field[:-4] if dlg_field.lower().endswith(".dlg") else dlg_field
+            expect_d = f"{mtx.stem}_{d_stem}.d".lower()
+            df = dlg_by_lower.get(expect_d)
+            if not df:
+                errors.append(f"У активного NPC {mtx.stem} отсутствует файл диалога {expect_d}")
+                continue
+            # Проверка дублей .d у этого активного NPC
+            prefix = mtx.stem.lower() + "_"
+            extra_d = [nm for nm in dlg_by_lower if nm.startswith(prefix) and nm != expect_d]
+            if extra_d:
+                errors.append(f"Лишние старые диалоги у {mtx.stem}: {extra_d}")
+            txt = df.read_bytes().decode("cp1251", "replace")
+            if "<N node_greeting>" not in txt:
+                errors.append(f"Нет <N node_greeting> у {df.name}")
+            else:
+                after = txt.split("<N node_greeting>", 1)[1].strip()
+                first_ln = after.splitlines()[0].strip() if after else ""
+                if not first_ln.startswith("<T ") or len(first_ln) < 6:
+                    errors.append(f"Пустой node_greeting у {df.name}")
+            bad = FORBIDDEN_CHARS & set(txt)
+            if bad:
+                errors.append(f"Запрещенные символы {bad} в {df.name}")
+            low = txt.lower()
+            for lw in LEGACY_WORDS:
+                if lw in low:
+                    errors.append(f"След 1-й части '{lw}' в активном диалоге {df.name}")
+                    break
+
+        # 3в. Сквозной аудит GOODS/ITEMS, GOODS/SHIPS, RECORDS, INI/interface.ini, INI/credits.ini
+        for folder_rel, exts in (
+            ("TEXTS/RUSSIAN/GOODS/ITEMS", {".nme", ".txt"}),
+            ("TEXTS/RUSSIAN/GOODS/SHIPS", {".nme", ".txt"}),
+            ("TEXTS/RUSSIAN/INI", {".ini"}),
+            ("TEXTS/RECORDS", {".rcd"}),
+            ("TEXTS/RUSSIAN/intro", {".txt"}),
+        ):
+            fdir = res_dir / folder_rel
+            if not fdir.is_dir():
+                continue
+            for p in sorted(fdir.iterdir()):
+                if not p.is_file() or p.suffix.lower() not in exts:
+                    continue
+                txt = p.read_bytes().decode("cp1251", "replace")
+                bad = FORBIDDEN_CHARS & set(txt)
+                if bad:
+                    errors.append(f"Запрещенные символы {bad} в {folder_rel}/{p.name}")
+                low = txt.lower()
+                for lw in LEGACY_WORDS:
+                    if lw in low:
+                        errors.append(f"След 1-й части '{lw}' в {folder_rel}/{p.name}")
+                        break
+
+        # 3г. Проверка отсутствия старой 3D-катсцены с матерью (Intro.ani / Intro_new.ani / Hero_depart.ani)
+        for ani_rel in (
+            "DESC/Intro.ani",
+            "DESC/Intro_new.ani",
+            "SOUNDS/DESC/Intro.ani",
+            "DESC/Hero_depart.ani",
+            "SOUNDS/DESC/Hero_depart.ani",
+        ):
+            ap = res_dir / ani_rel
+            if ap.is_file():
+                ab = ap.read_bytes()
+                if b"Scene1" in ab or b"Scene3" in ab or b"Hero_dep1" in ab:
+                    errors.append(f"{ani_rel} всё ещё содержит старую 3D-сцену 1-й части!")
+
+        # 3д. Проверка видеороликов logo1.avi и logo2.avi
+        errors.extend(_check_avi_header(res_dir / "WORLDS" / "logo1.avi", max_mb=4.5))
+        errors.extend(_check_avi_header(res_dir / "WORLDS" / "logo2.avi", max_mb=12.5))
 
     # 4. Проверка максимального размера .a
     max_a_name, max_a_len = "", 0
@@ -179,6 +304,7 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
         "actions": len(c.actions),
         "quests_ql": len(c.quests),
         "reachable_links": len(reachable_links),
+        "active_npc_checked": active_npc_checked,
         "max_action": (max_a_name, max_a_len),
     }
 
@@ -187,10 +313,14 @@ if __name__ == "__main__":
     base = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(r"C:\Users\vlado\Desktop\Корсары\Game")
     target = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game")
     rep = verify_story(base, target)
-    print(f"[VERIFY] OK={rep['ok']} main={rep['main_quests']} side={rep['side_quests']} endings={rep['endings']} "
-          f"dialogs={rep['dialogs']} actions={rep['actions']} ql={rep['quests_ql']} "
-          f"reachable_links={rep['reachable_links']} max_a={rep['max_action']}")
+    print(
+        f"[VERIFY] OK={rep['ok']} main={rep['main_quests']} side={rep['side_quests']} endings={rep['endings']} "
+        f"dialogs={rep['dialogs']} actions={rep['actions']} ql={rep['quests_ql']} "
+        f"reachable_links={rep['reachable_links']} active_npcs={rep['active_npc_checked']} max_a={rep['max_action']}"
+    )
     if not rep["ok"]:
-        for e in rep["errors"]:
+        for e in rep["errors"][:40]:
             print("  ERROR:", e)
+        if len(rep["errors"]) > 40:
+            print(f"  ... и ещё {len(rep['errors']) - 40} ошибок")
         sys.exit(1)

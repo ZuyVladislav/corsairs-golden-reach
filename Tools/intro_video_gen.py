@@ -1,17 +1,23 @@
-"""Генератор встроенных сюжетных видеороликов «Корсары II: Золотой Предел» (нативный Cinepak AVI).
+"""Генератор встроенных сюжетных видеороликов и чистого старта «Корсары II: Золотой Предел».
 
-Создаёт 2 встроенных ролика движка Sea Dogs 1.061 (640x480, 24 fps, codec=cinepak/cvid, PCM 22050Hz):
-  1. RESOURCE/WORLDS/logo1.avi (5.5 сек) — Титульная заставка «КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ»
-  2. RESOURCE/WORLDS/logo2.avi (34 сек)  — Кинематографический пролог с русской озвучкой,
-     нативной оркестровой музыкой, звуками бури, плавным Ken Burns и золотыми субтитрами:
-     что случилось после 1-й части и как началась 2-я часть в Золотом Пределе!
+1. Создаёт 2 нативных Cinepak AVI ролика для Storm 1.0 / Sea Dogs 1.061 (MCI avivideo, 640x480, cvid + PCM 22050Hz mono):
+   - RESOURCE/WORLDS/logo1.avi (~4.5 сек, ~1.5-2.5 МБ) — Титульная заставка «КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ»
+   - RESOURCE/WORLDS/logo2.avi (~24-28 сек, ~7-10 МБ) — Кинематографический пролог «Золотого Предела»
+     с живой русской озвучкой Silero TTS v4_ru (диктор eugene), оркестровой музыкой, звуками бури,
+     плавным Ken Burns и золотыми субтитрами.
+   - Пост-нормализация заголовков RIFF/AVI под стандарт оригинального logo1.avi
+     (avih.dwFlags=0x810, strh(auds).fccHandler=0x00000000, корректные maxBytesSec/sugBuf/quality).
 
-Также заменяет устаревшие речевые реплики старой 1-й части (RESOURCE/SOUNDS/Intro/Text*.wav)
-на тишину, чтобы при нажатии «Новая Игра» не звучал старый рассказ 2000 года.
+2. Полностью вырезает старую 3D-катсцену 1-й части 2000 года (мать Николаса в Портсмуте,
+   отец Малькольм, испанский плен, Джереми Виндэм):
+   - Пересобирает RESOURCE/DESC/Intro.ani, Intro_new.ani, Hero_depart.ani (и копии в SOUNDS/DESC/)
+     в валидную 2-кадровую пустую сцену Cinema.dll (0.06 сек -> мгновенный чистый переход в Порт-Аурелию,
+     без вылетов и без загрузки Scene1..Scene12 / Hero_dep1..2).
+   - Заглушает устаревшие голосовые файлы 1-й части SOUNDS/Intro/Text*.wav и SOUNDS/Depart/Jeremy*.wav, Nick*.wav.
+   - Записывает авторские тексты RESOURCE/TEXTS/RUSSIAN/intro/newgame.txt и gameover.txt.
 """
 from __future__ import annotations
 
-import math
 import os
 import struct
 import subprocess
@@ -26,6 +32,11 @@ from PIL import Image, ImageDraw, ImageFont
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SCRIPT_DIR.parent
 INTRO_ART_DIR = ROOT_DIR / "Assets" / "intro"
+SILERO_MODEL_PT = Path(
+    r"C:\Users\vlado\.cache\torch\hub\snakers4_silero-models_master\src\silero\model\v4_ru.pt"
+)
+
+_SILERO_MODEL = None
 
 
 def _load_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont:
@@ -40,11 +51,72 @@ def _load_font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def _synth_russian_narration(text: str, out_wav: Path, rate: int = -1) -> bool:
-    """Синтезирует русскую закадровую озвучку через встроенный Windows System.Speech (Irina)
-    и обогащает её в ffmpeg тёплым кинематографическим тембром."""
+def _get_silero_model():
+    global _SILERO_MODEL
+    if _SILERO_MODEL is not None:
+        return _SILERO_MODEL
+    if not SILERO_MODEL_PT.is_file():
+        return None
+    try:
+        import torch
+
+        importer = torch.package.PackageImporter(str(SILERO_MODEL_PT))
+        model = importer.load_pickle("tts_models", "model")
+        model.to(torch.device("cpu"))
+        _SILERO_MODEL = model
+        return model
+    except Exception:
+        return None
+
+
+def _synth_silero_narration(text_accented: str, out_wav: Path, *, speaker: str = "eugene", speed: float = 1.06) -> bool:
+    """Синтезирует живую закадровую озвучку через локальный Silero v4_ru (48kHz -> 22050Hz mono PCM)."""
+    model = _get_silero_model()
+    if model is None:
+        return False
+    raw_wav = out_wav.with_suffix(".silero.wav")
+    try:
+        audio = model.apply_tts(
+            text=text_accented,
+            speaker=speaker,
+            sample_rate=48000,
+            put_accent=False,
+            put_yo=False,
+        )
+        pcm = np.clip(audio.numpy() * 32767.0, -32768, 32767).astype(np.int16)
+        with wave.open(str(raw_wav), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(48000)
+            wf.writeframes(pcm.tobytes())
+        # Кинематографическая баритональная обработка + темп + чистый 22050 Гц моно PCM
+        af = (
+            f"asetrate=48000*0.97,aresample=48000,atempo={speed:.3f},"
+            "highpass=f=85,lowpass=f=7600,"
+            "equalizer=f=180:width_type=o:width=1.2:g=2.5,"
+            "acompressor=threshold=-16dB:ratio=3:attack=8:release=120,"
+            "loudnorm=I=-15:TP=-1.5:LRA=8"
+        )
+        r = subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(raw_wav),
+                "-af", af,
+                "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le",
+                str(out_wav),
+            ],
+            capture_output=True,
+        )
+        return r.returncode == 0 and out_wav.is_file()
+    finally:
+        if raw_wav.is_file():
+            raw_wav.unlink()
+
+
+def _synth_sapi_fallback(text: str, out_wav: Path, rate: int = 1) -> bool:
+    """Запасной синтез через Windows System.Speech, если локальный Silero недоступен."""
     raw_wav = out_wav.with_suffix(".raw.wav")
-    ps_text = text.replace("'", "''")
+    clean = text.replace("+", "").replace("'", "''")
     ps = (
         "Add-Type -AssemblyName System.Speech; "
         "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
@@ -52,13 +124,12 @@ def _synth_russian_narration(text: str, out_wav: Path, rate: int = -1) -> bool:
         "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
         f"$s.Rate = {rate}; $s.Volume = 100; "
         f"$s.SetOutputToWaveFile('{raw_wav}'); "
-        f"$s.Speak('{ps_text}'); "
+        f"$s.Speak('{clean}'); "
         "$s.Dispose()"
     )
     res = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
     if res.returncode != 0 or not raw_wav.is_file():
         return False
-    # Лёгкая кино-обработка голоса: тёплый эквалайзер, чистый 22050 Гц моно PCM
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", str(raw_wav),
@@ -70,6 +141,12 @@ def _synth_russian_narration(text: str, out_wav: Path, rate: int = -1) -> bool:
     if raw_wav.is_file():
         raw_wav.unlink()
     return r2.returncode == 0 and out_wav.is_file()
+
+
+def _synth_russian_narration(text_accented: str, out_wav: Path) -> bool:
+    if _synth_silero_narration(text_accented, out_wav, speaker="eugene", speed=1.06):
+        return True
+    return _synth_sapi_fallback(text_accented, out_wav, rate=1)
 
 
 def _wav_duration(path: Path) -> float:
@@ -85,13 +162,11 @@ def _draw_wrapped_caption(im: Image.Image, title: str, lines: list[str], alpha: 
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     dr = ImageDraw.Draw(ov)
 
-    # Мягкий градиент снизу под субтитры
     band_h = 128
     for y in range(band_h):
-        a = int(205 * alpha * ((y / float(band_h)) ** 0.75))
+        a = int(210 * alpha * ((y / float(band_h)) ** 0.72))
         dr.line([(0, H - band_h + y), (W, H - band_h + y)], fill=(8, 10, 14, a))
-    # Тонкая золотая разделительная линия
-    a_gold = int(225 * alpha)
+    a_gold = int(230 * alpha)
     dr.line([(56, H - 104), (W - 56, H - 104)], fill=(224, 182, 82, a_gold), width=2)
 
     f_title = _load_font(19, bold=True)
@@ -112,10 +187,20 @@ def _draw_wrapped_caption(im: Image.Image, title: str, lines: list[str], alpha: 
     return Image.alpha_composite(im.convert("RGBA"), ov).convert("RGB")
 
 
-def _ken_burns_frame(src: Image.Image, progress: float, z0: float, z1: float, px0: float, px1: float, py0: float, py1: float, out_w=640, out_h=480) -> Image.Image:
-    """Плавный кинематографический зум и панорамирование без рывков."""
+def _ken_burns_frame(
+    src: Image.Image,
+    progress: float,
+    z0: float,
+    z1: float,
+    px0: float,
+    px1: float,
+    py0: float,
+    py1: float,
+    out_w: int = 640,
+    out_h: int = 480,
+) -> Image.Image:
+    """Плавный кинематографический зум и панорамирование."""
     sw, sh = src.size
-    # Плавная S-кривая (smoothstep)
     t = progress * progress * (3.0 - 2.0 * progress)
     z = z0 + (z1 - z0) * t
     cw = sw / z
@@ -130,18 +215,167 @@ def _ken_burns_frame(src: Image.Image, progress: float, z0: float, z1: float, px
     return src.crop((x0, y0, x0 + cw, y0 + ch)).resize((out_w, out_h), Image.Resampling.BILINEAR)
 
 
-def _encode_cinepak_avi(frames_iter, total_frames: int, fps: int, audio_wav: Path, out_avi: Path) -> None:
-    """Кодирует поток RGB24 кадров + WAV в 100% нативный Sea Dogs Cinepak AVI (640x480, cvid + pcm_s16le)."""
+def _remux_to_strict_avi10(avi_path: Path) -> None:
+    """Пересобирает выход FFmpeg в 100% классический AVI 1.0 (has_odml=False, без LIST odml / JUNK 4120 / ISFT),
+    байт-в-байт структуры оригинального Sea Dogs logo1.avi для максимальной совместимости с Windows MCI avivideo:
+      - avih: dwFlags=0x810 (HASINDEX | ISINTERLEAVED), корректные dwMaxBytesPerSec и dwSuggestedBufferSize
+      - vids strh: handler='cvid', dwQuality=10000; strf: 40-байт BITMAPINFOHEADER
+      - auds strh: handler=0x00000000 (вместо FFmpeg 0x00000001); strf: 18-байт WAVEFORMATEX (cbSize=0)
+      - LIST movi + idx1 (индексы относительно начала movi, без OpenDML!)
+    """
+    raw = avi_path.read_bytes()
+    sz = len(raw)
+    if sz < 256 or raw[:4] != b"RIFF" or raw[8:12] != b"AVI ":
+        raise ValueError(f"Некорректный RIFF AVI файл: {avi_path}")
+
+    avih_body = None
+    v_strh = v_strf = a_strh = a_strf = None
+    movi_payload = None
+    idx1_body = None
+
+    def parse_chunks(off: int, end: int) -> None:
+        nonlocal avih_body, v_strh, v_strf, a_strh, a_strf, movi_payload, idx1_body
+        cur_stream_type = None
+        while off + 8 <= end:
+            cid = raw[off : off + 4]
+            csz = struct.unpack_from("<I", raw, off + 4)[0]
+            body_start = off + 8
+            body_end = min(end, body_start + csz)
+            if cid in (b"RIFF", b"LIST"):
+                sub = raw[body_start : body_start + 4]
+                if sub in (b"AVI ", b"hdrl"):
+                    parse_chunks(body_start + 4, body_end)
+                elif sub == b"strl":
+                    # Разбираем strl отдельно
+                    so = body_start + 4
+                    st_type = None
+                    st_h = st_f = None
+                    while so + 8 <= body_end:
+                        scid = raw[so : so + 4]
+                        scsz = struct.unpack_from("<I", raw, so + 4)[0]
+                        sb = raw[so + 8 : min(body_end, so + 8 + scsz)]
+                        if scid == b"strh" and len(sb) >= 56:
+                            st_type = sb[0:4]
+                            st_h = bytearray(sb[:56])
+                        elif scid == b"strf":
+                            st_f = bytearray(sb)
+                        so += 8 + scsz + (scsz & 1)
+                    if st_type == b"vids":
+                        v_strh, v_strf = st_h, st_f
+                    elif st_type == b"auds":
+                        a_strh, a_strf = st_h, st_f
+                elif sub == b"movi":
+                    movi_payload = raw[body_start + 4 : body_end]
+            elif cid == b"avih" and csz >= 56:
+                avih_body = bytearray(raw[body_start : body_start + 56])
+            elif cid == b"idx1":
+                idx1_body = raw[body_start:body_end]
+            step = 8 + csz + (csz & 1)
+            if step <= 0:
+                break
+            off += step
+
+    parse_chunks(0, sz)
+    if not (avih_body and v_strh and v_strf and movi_payload and idx1_body):
+        raise ValueError(f"Не удалось разобрать чанки AVI 1.0 в {avi_path}")
+
+    # Вычисляем max chunk size и убеждаемся, что idx1 указывает смещения относительно movi
+    max_chunk = 44100
+    mo = 0
+    mlen = len(movi_payload)
+    while mo + 8 <= mlen:
+        mcid = movi_payload[mo : mo + 4]
+        mcsz = struct.unpack_from("<I", movi_payload, mo + 4)[0]
+        if mcid in (b"00dc", b"00db", b"01wb") and mcsz > max_chunk:
+            max_chunk = mcsz
+        step = 8 + mcsz + (mcsz & 1)
+        if step <= 0:
+            break
+        mo += step
+
+    # Обновляем поля avih под оригинал
+    us_per_frame = struct.unpack_from("<I", avih_body, 0)[0]
+    total_frames = struct.unpack_from("<I", avih_body, 16)[0]
+    dur_s = max(0.5, (us_per_frame * total_frames) / 1_000_000.0)
+    est_sz = len(movi_payload) + len(idx1_body) + 1024
+    struct.pack_into("<I", avih_body, 4, int((est_sz / dur_s) * 1.25))  # dwMaxBytesPerSec
+    struct.pack_into("<I", avih_body, 12, 0x810)                        # dwFlags = HASINDEX | ISINTERLEAVED
+    struct.pack_into("<I", avih_body, 24, 2 if a_strh else 1)           # dwStreams
+    struct.pack_into("<I", avih_body, 28, max_chunk)                    # dwSuggestedBufferSize
+
+    # Обновляем strh(vids) и strh(auds)
+    struct.pack_into("<I", v_strh, 40, 10000)                           # dwQuality = 10000
+    if a_strh and a_strf:
+        a_strh[4:8] = b"\x00\x00\x00\x00"                               # fccHandler = 0 для PCM
+        if len(a_strf) == 16:
+            a_strf += b"\x00\x00"                                       # WAVEFORMATEX cbSize = 0 (18 байт как в оригинале)
+
+    def mk_chunk(cid: bytes, payload: bytes) -> bytes:
+        pad = b"\x00" if (len(payload) & 1) else b""
+        return cid + struct.pack("<I", len(payload)) + payload + pad
+
+    def mk_list(list_type: bytes, payload: bytes) -> bytes:
+        return mk_chunk(b"LIST", list_type + payload)
+
+    v_strl = mk_list(b"strl", mk_chunk(b"strh", bytes(v_strh)) + mk_chunk(b"strf", bytes(v_strf)))
+    streams_blob = v_strl
+    if a_strh and a_strf:
+        a_strl = mk_list(b"strl", mk_chunk(b"strh", bytes(a_strh)) + mk_chunk(b"strf", bytes(a_strf)))
+        streams_blob += a_strl
+
+    hdrl = mk_list(b"hdrl", mk_chunk(b"avih", bytes(avih_body)) + streams_blob)
+    # Выравнивание LIST movi на границу 2048 байт (как в оригинальных Sea Dogs logo1.avi / logo2.avi!)
+    pre_movi_len = 12 + len(hdrl)
+    pad_target = 2048
+    junk_total = (pad_target - ((pre_movi_len + 12) % pad_target)) % pad_target
+    if junk_total >= 8:
+        junk = mk_chunk(b"JUNK", b"\x00" * (junk_total - 8))
+    else:
+        junk = b""
+
+    movi = mk_list(b"movi", movi_payload)
+    idx1 = mk_chunk(b"idx1", idx1_body)
+
+    # Проверяем формат смещений в idx1: если они были абсолютными (указывали на старый movi), переводим в относительные от movi!
+    if len(idx1_body) >= 16:
+        first_off = struct.unpack_from("<I", idx1_body, 8)[0]
+        if first_off > 16:
+            old_movi_data_pos = raw.find(b"movi")
+            if old_movi_data_pos > 0 and first_off >= old_movi_data_pos:
+                fixed_idx = bytearray(idx1_body)
+                for io in range(0, len(fixed_idx) - 15, 16):
+                    o_val = struct.unpack_from("<I", fixed_idx, io + 8)[0]
+                    struct.pack_into("<I", fixed_idx, io + 8, o_val - old_movi_data_pos)
+                idx1 = mk_chunk(b"idx1", bytes(fixed_idx))
+
+    avi_body = b"AVI " + hdrl + junk + movi + idx1
+    out = b"RIFF" + struct.pack("<I", len(avi_body)) + avi_body
+    avi_path.write_bytes(out)
+
+
+def _encode_cinepak_avi(
+    frames_iter,
+    fps: int,
+    audio_wav: Path,
+    out_avi: Path,
+    *,
+    qscale: int = 24,
+    strips: int = 2,
+) -> None:
+    """Кодирует RGB24 поток + WAV в 100% нативный AVI 1.0 Cinepak (640x480, cvid + pcm_s16le 22050Hz mono, без OpenDML)."""
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "640x480", "-r", str(fps), "-i", "pipe:0",
         "-i", str(audio_wav),
         "-c:v", "cinepak",
+        "-q:v", str(qscale),
+        "-g", str(fps * 3),
         "-max_extra_cb_iterations", "0",
-        "-min_strips", "3",
-        "-max_strips", "3",
+        "-min_strips", str(strips),
+        "-max_strips", str(strips),
         "-strip_number_adaptivity", "0",
         "-c:a", "pcm_s16le", "-ar", "22050", "-ac", "1",
+        "-write_channel_mask", "0",
         "-shortest",
         str(out_avi),
     ]
@@ -153,47 +387,58 @@ def _encode_cinepak_avi(frames_iter, total_frames: int, fps: int, audio_wav: Pat
     rc = proc.wait()
     if rc != 0:
         raise RuntimeError(f"ffmpeg cinepak failed with rc={rc} for {out_avi}")
+    _remux_to_strict_avi10(out_avi)
 
 
-def _build_logo1_title_avi(base_game: Path, out_avi: Path, tmp: Path) -> None:
-    """logo1.avi (4.5 сек): Стильная титульная заставка «КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ»."""
-    fps = 12
-    dur = 4.5
-    n_frames = int(fps * dur)
+def _make_silence_wav(dur: float, out_wav: Path, sr: int = 22050) -> None:
+    n_samples = max(1, int(round(dur * sr)))
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(b"\x00\x00" * n_samples)
+
+
+def _build_logo1_title_avi(base_game: Path, out_avi: Path, tmp: Path, *, silent_audio: bool = False) -> None:
+    """logo1.avi (3.8 сек, 24 fps, ~1.8 МБ): яркая нативная титульная заставка «КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ»."""
+    fps = 24
+    dur = 3.8
+    n_frames = int(round(fps * dur))
     bg_src = Image.open(ROOT_DIR / "Assets" / "art-golden-reach-menu.jpg").convert("RGB")
     f_big = _load_font(54, bold=True)
     f_sub = _load_font(26, bold=True)
     f_tag = _load_font(17, bold=False)
 
-    # Музыкальный аккорд из SOUNDS/Intro/Mus.wav
     mus_src = base_game / "RESOURCE" / "SOUNDS" / "Intro" / "Mus.wav"
     aud_wav = tmp / "logo1_aud.wav"
-    if mus_src.is_file():
-        subprocess.run([
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(mus_src), "-t", str(dur),
-            "-af", f"afade=t=in:d=0.6,afade=t=out:st={dur-1.0}:d=1.0,volume=0.85",
-            "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", str(aud_wav),
-        ], check=True)
+    if silent_audio:
+        _make_silence_wav(dur, aud_wav)
+    elif mus_src.is_file():
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(mus_src), "-t", str(dur),
+                "-af", f"afade=t=in:d=0.25,afade=t=out:st={dur - 0.6:.2f}:d=0.6,loudnorm=I=-16:TP=-2.0:LRA=8",
+                "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", str(aud_wav),
+            ],
+            check=True,
+        )
     else:
-        subprocess.run([
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "lavfi", "-i", f"anullsrc=r=22050:cl=mono", "-t", str(dur),
-            "-c:a", "pcm_s16le", str(aud_wav),
-        ], check=True)
+        _make_silence_wav(dur, aud_wav)
 
     def gen():
         for i in range(n_frames):
-            t = i / float(n_frames - 1)
-            fade = min(1.0, i / 20.0, (n_frames - 1 - i) / 20.0)
-            im = _ken_burns_frame(bg_src, t, 1.02, 1.12, 0.5, 0.5, 0.5, 0.48)
-            arr = (np.asarray(im, dtype=np.float32) * (0.48 * fade)).astype(np.uint8)
+            t = i / float(max(1, n_frames - 1))
+            # Быстрый fade-in (0.20 сек = 5 кадров), без чёрной паузы в начале!
+            fade = min(1.0, (i + 1) / 5.0, (n_frames - i) / 10.0)
+            im = _ken_burns_frame(bg_src, t, 1.02, 1.08, 0.5, 0.5, 0.5, 0.48)
+            arr = (np.asarray(im, dtype=np.float32) * (0.60 * fade)).astype(np.uint8)
             im = Image.fromarray(arr, "RGB")
             if fade > 0.05:
                 ov = Image.new("RGBA", (640, 480), (0, 0, 0, 0))
                 dr = ImageDraw.Draw(ov)
                 a = int(255 * fade)
-                dr.rectangle([14, 14, 626, 466], outline=(212, 172, 74, int(190 * fade)), width=2)
+                dr.rectangle([14, 14, 626, 466], outline=(212, 172, 74, int(205 * fade)), width=2)
                 for ox, oy in ((-2, 2), (2, 2), (0, 3)):
                     dr.text((320 + ox, 195 + oy), "КОРСАРЫ II", font=f_big, fill=(0, 0, 0, a), anchor="mm")
                 dr.text((320, 195), "КОРСАРЫ II", font=f_big, fill=(248, 210, 98, a), anchor="mm")
@@ -201,57 +446,76 @@ def _build_logo1_title_avi(base_game: Path, out_avi: Path, tmp: Path) -> None:
                 for ox, oy in ((-1, 1), (1, 1)):
                     dr.text((320 + ox, 268 + oy), "ЗОЛОТОЙ ПРЕДЕЛ", font=f_sub, fill=(0, 0, 0, a), anchor="mm")
                 dr.text((320, 268), "ЗОЛОТОЙ ПРЕДЕЛ", font=f_sub, fill=(238, 232, 210, a), anchor="mm")
-                dr.text((320, 326), "Продолжение легенды Николаса Шарпа", font=f_tag, fill=(210, 200, 176, int(230 * fade)), anchor="mm")
+                dr.text(
+                    (320, 326),
+                    "Продолжение легенды Николаса Шарпа",
+                    font=f_tag,
+                    fill=(220, 210, 186, int(238 * fade)),
+                    anchor="mm",
+                )
                 im = Image.alpha_composite(im.convert("RGBA"), ov).convert("RGB")
             yield im
 
-    _encode_cinepak_avi(gen(), n_frames, fps, aud_wav, out_avi)
+    _encode_cinepak_avi(gen(), fps, aud_wav, out_avi, qscale=26, strips=2)
 
 
-def _build_logo2_story_avi(base_game: Path, out_avi: Path, tmp: Path) -> None:
-    """logo2.avi (~32 сек): Полноценный сюжетный синематик — что случилось после 1-й части и начало 2-й части!"""
-    fps = 12
+def _build_logo2_story_avi(base_game: Path, out_avi: Path, tmp: Path, *, silent_audio: bool = False) -> None:
+    """logo2.avi (~15-17 сек, 18 fps, ~6-8 МБ): динамичный сюжетный пролог «Золотого Предела» в AVI 1.0."""
+    fps = 18
     scenes = [
         (
             INTRO_ART_DIR / "scene1_aftermath.jpg",
-            "ПОСЛЕ ПЕРВОЙ ЧАСТИ",
-            ["Минули годы после побед в Старом Архипелаге.", "Древняя Астролябия повела капитана Шарпа за край карт..."],
-            "Минули годы после великих сражений первой части. Легендарный капитан Николас Шарп обрел славу, но древняя бронзовая Астролябия позвала его за край известных карт, к Западному Разлому.",
-            (1.02, 1.15, 0.48, 0.54, 0.48, 0.52),
+            "ЗА КРАЕМ СТАРЫХ КАРТ",
+            [
+                "Древняя Астролябия повела капитана Шарпа",
+                "за край известных карт, к Западному Разлому.",
+            ],
+            "Др+евняя Астрол+ябия повел+а капит+ана Ш+арпа за кр+ай к+арт, к З+ападному Разл+ому.",
+            (1.02, 1.10, 0.48, 0.53, 0.48, 0.51),
         ),
         (
             INTRO_ART_DIR / "scene2_storm.jpg",
             "БУРЯ ЗАПАДНОГО РАЗЛОМА",
-            ["Изумрудный шторм разорвал эскадру на части.", "Флагман сгинул в пучине — уцелел лишь шлюп 'Златокрыл'."],
-            "На границе мира разразился невиданный изумрудный шторм. Флагман Шарпа пошел ко дну, и лишь потрепанный шлюп Златокрыл сумел прорваться сквозь стену молний.",
-            (1.14, 1.02, 0.55, 0.46, 0.52, 0.46),
+            [
+                "Изумрудный шторм разметал эскадру.",
+                "Сквозь стену молний прорвался лишь шлюп 'Златокрыл'.",
+            ],
+            "Изумр+удный шт+орм размет+ал эск+адру. Прорв+ался л+ишь шл+юп Златокр+ыл.",
+            (1.10, 1.02, 0.54, 0.47, 0.51, 0.47),
         ),
         (
             INTRO_ART_DIR / "scene3_archipelago.jpg",
-            "НОВЫЙ ОКЕАН — ЗОЛОТОЙ ПРЕДЕЛ",
-            ["Двадцать шесть островов и четыре новые морские державы:", "Синдикат, Лига Маяков, Железная Армада и Братство Туманов."],
-            "За стеной туманов открылся неведомый океан — Золотой Предел. Двадцать шесть островов, где четыре могучие державы ведут войну за проливы и тайный Грот Первооткрывателей.",
-            (1.02, 1.16, 0.46, 0.54, 0.50, 0.46),
+            "НОВЫЙ ОКЕАН: ЗОЛОТОЙ ПРЕДЕЛ",
+            [
+                "Двадцать шесть островов и четыре новые державы:",
+                "Синдикат, Лига Маяков, Железная Армада и Братство Туманов.",
+            ],
+            "Откр+ылся Золот+ой Пред+ел: чет+ыре н+овые держ+авы в борьб+е за Гр+от Первооткрыв+ателей.",
+            (1.02, 1.10, 0.47, 0.53, 0.50, 0.47),
         ),
         (
             INTRO_ART_DIR / "scene4_arrival.jpg",
             "КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ",
-            ["Течение приносит 'Златокрыл' в гавань Порт-Аурелии.", "Собери три Кольца Астролябии и выбери судьбу Предела!"],
-            "Течение вынесло Златокрыл к мраморной гавани Порт-Аурелии. Без флота и покровителей, но с Астролябией в руках — твоя новая история начинается здесь!",
-            (1.02, 1.14, 0.50, 0.50, 0.54, 0.46),
+            [
+                "Течение выносит 'Златокрыл' к причалам Порт-Аурелии.",
+                "Собери три Кольца Астролябии и реши судьбу Предела!",
+            ],
+            "Златокр+ыл приб+ило к П+орт-Аур+елии. Собери тр+и Кольц+а и реш+и судьб+у Пред+ела!",
+            (1.02, 1.10, 0.50, 0.50, 0.53, 0.47),
         ),
     ]
 
-    # 1. Генерируем озвучку каждой сцены и точно замеряем её длительность
     scene_durs: list[float] = []
-    voice_wavs: list[Path] = []
+    voice_wavs: list[Path | None] = []
     for idx, (_, _, _, narration, _) in enumerate(scenes):
         vw = tmp / f"voice_{idx}.wav"
-        ok = _synth_russian_narration(narration, vw, rate=0)
+        ok = _synth_silero_narration(narration, vw, speaker="eugene", speed=1.12)
+        if not ok:
+            ok = _synth_sapi_fallback(narration, vw, rate=2)
         if ok:
-            dur = max(6.8, _wav_duration(vw) + 1.0)
+            dur = max(3.6, min(4.6, _wav_duration(vw) + 0.55))
         else:
-            dur = 7.5
+            dur = 4.0
             vw = None
         scene_durs.append(dur)
         voice_wavs.append(vw)
@@ -259,8 +523,6 @@ def _build_logo2_story_avi(base_game: Path, out_avi: Path, tmp: Path) -> None:
     total_dur = sum(scene_durs)
     total_frames = int(round(total_dur * fps))
 
-    # 2. Собираем единую звуковую дорожку: нативная оркестровая музыка + волны + голос рассказчика!
-    # Склеиваем голос с нужными паузами-отступами через numpy/wave
     sr = 22050
     total_samples = int(round(total_dur * sr))
     voice_mix = np.zeros(total_samples, dtype=np.float32)
@@ -269,10 +531,10 @@ def _build_logo2_story_avi(base_game: Path, out_avi: Path, tmp: Path) -> None:
         if vw and vw.is_file():
             with wave.open(str(vw), "rb") as wf:
                 pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-            start = cur_s + int(0.45 * sr)
+            start = cur_s + int(0.22 * sr)
             end = min(total_samples, start + len(pcm))
             if end > start:
-                voice_mix[start:end] += pcm[: end - start] * 0.95
+                voice_mix[start:end] += pcm[: end - start] * 0.96
         cur_s += int(round(dur * sr))
 
     voice_full = tmp / "voice_full.wav"
@@ -286,27 +548,30 @@ def _build_logo2_story_avi(base_game: Path, out_avi: Path, tmp: Path) -> None:
     sea_fx = base_game / "RESOURCE" / "SOUNDS" / "Intro" / "More.wav"
     final_aud = tmp / "logo2_aud.wav"
 
-    if mus1.is_file() and sea_fx.is_file():
-        subprocess.run([
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(voice_full),
-            "-stream_loop", "-1", "-i", str(mus1),
-            "-stream_loop", "-1", "-i", str(sea_fx),
-            "-filter_complex",
-            f"[1:a]atrim=0:{total_dur:.2f},volume=0.34,afade=t=in:d=1.0,afade=t=out:st={total_dur-1.5:.2f}:d=1.5[m];"
-            f"[2:a]atrim=0:{total_dur:.2f},volume=0.18,afade=t=in:d=1.0,afade=t=out:st={total_dur-1.5:.2f}:d=1.5[s];"
-            f"[0:a][m][s]amix=inputs=3:duration=first:dropout_transition=2,alimiter=limit=0.95[out]",
-            "-map", "[out]", "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le",
-            str(final_aud),
-        ], check=True)
+    if silent_audio:
+        _make_silence_wav(total_dur, final_aud)
+    elif mus1.is_file() and sea_fx.is_file():
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(voice_full),
+                "-stream_loop", "-1", "-i", str(mus1),
+                "-stream_loop", "-1", "-i", str(sea_fx),
+                "-filter_complex",
+                f"[1:a]atrim=0:{total_dur:.2f},volume=0.32,afade=t=in:d=0.35,afade=t=out:st={total_dur - 0.9:.2f}:d=0.9[m];"
+                f"[2:a]atrim=0:{total_dur:.2f},volume=0.16,afade=t=in:d=0.35,afade=t=out:st={total_dur - 0.9:.2f}:d=0.9[s];"
+                f"[0:a][m][s]amix=inputs=3:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.92:level=false[out]",
+                "-map", "[out]", "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le",
+                str(final_aud),
+            ],
+            check=True,
+        )
     else:
         final_aud = voice_full
 
-    # 3. Загружаем 4 мастер-иллюстрации и рендерим плавный поток кадров с кроссфейдами!
     loaded = [Image.open(p).convert("RGB") for p, _, _, _, _ in scenes]
-    fade_f = 16  # 0.67s плавный перекрёстный переход между сценами
+    fade_f = 9  # 0.5s плавный кроссфейд
 
-    # Вычисляем границы сцен в кадрах
     bounds = []
     acc = 0
     for idx, dur in enumerate(scene_durs):
@@ -316,7 +581,6 @@ def _build_logo2_story_avi(base_game: Path, out_avi: Path, tmp: Path) -> None:
 
     def gen():
         for fi in range(total_frames):
-            # Определяем активную сцену
             si = 0
             for idx, (a, b) in enumerate(bounds):
                 if a <= fi < b:
@@ -327,50 +591,110 @@ def _build_logo2_story_avi(base_game: Path, out_avi: Path, tmp: Path) -> None:
             _, title, lines, _, kb = scenes[si]
             im = _ken_burns_frame(loaded[si], local_t, *kb)
 
-            # Перекрёстное растворение с предыдущей сценой
             if si > 0 and (fi - a) < fade_f:
                 w = (fi - a) / float(fade_f)
                 _, _, _, _, prev_kb = scenes[si - 1]
                 prev_im = _ken_burns_frame(loaded[si - 1], 1.0, *prev_kb)
                 im = Image.blend(prev_im, im, w)
 
-            # Плавное проявление/уход субтитров
-            cap_alpha = min(1.0, (fi - a) / 14.0, (b - 1 - fi) / 14.0)
+            cap_alpha = min(1.0, (fi - a + 2) / 6.0, (b - fi) / 6.0)
             im = _draw_wrapped_caption(im, title, lines, cap_alpha)
 
-            # Общий fade-in в самом начале и fade-out в самом конце
-            g_fade = min(1.0, fi / 18.0, (total_frames - 1 - fi) / 24.0)
+            # Быстрый fade-in (0.22 сек = 4 кадра), сразу видна яркая картинка!
+            g_fade = min(1.0, (fi + 1) / 4.0, (total_frames - fi) / 12.0)
             if g_fade < 0.999:
                 arr = (np.asarray(im, dtype=np.float32) * g_fade).astype(np.uint8)
                 im = Image.fromarray(arr, "RGB")
             yield im
 
-    _encode_cinepak_avi(gen(), total_frames, fps, final_aud, out_avi)
+    _encode_cinepak_avi(gen(), fps, final_aud, out_avi, qscale=26, strips=2)
 
 
-def _silence_legacy_part1_intro_voice(target_game: Path) -> int:
-    """Убирает устаревшие голосовые фразы 1-й части (про отца Малькольма в SOUNDS/Intro/Text*.wav),
-    заменяя их тишиной 0.2 сек, чтобы при нажатии 'Новая Игра' не звучал старый рассказ 2000 года."""
-    intro_snd = target_game / "RESOURCE" / "SOUNDS" / "Intro"
-    if not intro_snd.is_dir():
-        return 0
-    cnt = 0
-    # 0.2 сек тишины 22050 Гц 16-bit моно PCM
-    for p in intro_snd.glob("Text*.wav"):
-        try:
-            os.chmod(p, 0o666)
-        except OSError:
-            pass
-        with wave.open(str(p), "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(22050)
-            wf.writeframes(b"\x00\x00" * 4410)
-        cnt += 1
-    return cnt
+def _build_instant_clean_ani() -> bytes:
+    """Собирает 100% валидный 84-байтный бинарный .ani для Cinema.dll (Storm 1.0):
+    одиночная сцена (mode/nframes = 2 > 0) без 3D-моделей, без матери и без старых звуков.
+    Cinema.dll создаёт валидный объект Scene[0], проигрывает 2 пустых кадра (~0.06 сек),
+    штатно выставляет [Scene0+0xac] = 1 и мгновенно передаёт управление в Порт-Аурелию!
+    """
+    hdr = struct.pack("<4I", 16, 1, 28, 2)  # version=16, cmd_count=1, end_cmds=28, nframes=2
+    cmd0 = struct.pack("<3I", 2, 0, 0)      # cmd type=2 (init no-op), ts=0, len=0
+    cam_frame = struct.pack("<7f", 4.264, 1.241, 2.235, -0.141, 4.213, 0.0, 0.0)
+    return hdr + cmd0 + cam_frame * 2
 
 
-def build_intro_videos(base_game: str | Path, target_game: str | Path) -> dict:
+def _remove_part1_mother_intro(target_game: Path) -> dict:
+    """Полностью удаляет старую 3D-катсцену 1-й части (мать Николаса в Портсмуте, Джереми Виндэм)
+    и обновляет тексты старта (intro/newgame.txt, intro/gameover.txt)."""
+    clean_ani = _build_instant_clean_ani()
+    ani_targets = [
+        target_game / "RESOURCE" / "DESC" / "Intro.ani",
+        target_game / "RESOURCE" / "DESC" / "Intro_new.ani",
+        target_game / "RESOURCE" / "SOUNDS" / "DESC" / "Intro.ani",
+        target_game / "RESOURCE" / "DESC" / "Hero_depart.ani",
+        target_game / "RESOURCE" / "SOUNDS" / "DESC" / "Hero_depart.ani",
+    ]
+    ani_written = 0
+    for p in ani_targets:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if p.exists():
+            try:
+                os.chmod(p, 0o666)
+            except OSError:
+                pass
+        p.write_bytes(clean_ani)
+        ani_written += 1
+
+    # Заглушаем старые речевые реплики 1-й части (мать, отец Малькольм, Джереми)
+    silenced = 0
+    voice_globs = [
+        (target_game / "RESOURCE" / "SOUNDS" / "Intro", "Text*.wav"),
+        (target_game / "RESOURCE" / "SOUNDS" / "Depart", "Jeremy*.wav"),
+        (target_game / "RESOURCE" / "SOUNDS" / "Depart", "Nick*.wav"),
+    ]
+    for folder, pat in voice_globs:
+        if not folder.is_dir():
+            continue
+        for p in folder.glob(pat):
+            try:
+                os.chmod(p, 0o666)
+            except OSError:
+                pass
+            with wave.open(str(p), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(22050)
+                wf.writeframes(b"\x00\x00" * 2205)  # 0.1 сек тишины
+            silenced += 1
+
+    # Авторские тексты вступления для RESOURCE/WORLDS/introduction.idf (0 слов 1-й части, CP1251, без ё/«»/—)
+    intro_txt_dir = target_game / "RESOURCE" / "TEXTS" / "RUSSIAN" / "intro"
+    intro_txt_dir.mkdir(parents=True, exist_ok=True)
+    newgame_txt = (
+        "КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ\r\n\r\n"
+        "Минули годы после побед в Старом Архипелаге.\r\n"
+        "Древняя бронзовая Астролябия повела капитана Николаса Шарпа за край карт,\r\n"
+        "прямо в бурю Западного Разлома.\r\n\r\n"
+        "Изумрудный шторм разметал эскадру, но верный шлюп 'Златокрыл'\r\n"
+        "прорвался сквозь стену молний в неведомый океан -- Золотой Предел.\r\n\r\n"
+        "Двадцать шесть островов и четыре новые морские державы:\r\n"
+        "Золотой Синдикат, Лига Маяков, Железная Армада и Братство Туманов.\r\n"
+        "Течение выносит 'Златокрыл' к причалам Порт-Аурелии.\r\n"
+        "Собери три Кольца Астролябии и определи судьбу нового океана!\r\n"
+    )
+    gameover_txt = (
+        "ПУТЬ ОБОРВАЛСЯ В ЗОЛОТОМ ПРЕДЕЛЕ\r\n\r\n"
+        "Волны нового океана сомкнулись над палубой твоего корабля.\r\n"
+        "Тайна Грота Первооткрывателей и трех Колец Астролябии\r\n"
+        "остается нераскрытой...\r\n\r\n"
+        "Загрузи сохранение или начни новую экспедицию!\r\n"
+    )
+    (intro_txt_dir / "newgame.txt").write_bytes(newgame_txt.encode("cp1251"))
+    (intro_txt_dir / "gameover.txt").write_bytes(gameover_txt.encode("cp1251"))
+
+    return {"ani_replaced": ani_written, "silenced_part1_voices": silenced}
+
+
+def build_intro_videos(base_game: str | Path, target_game: str | Path, *, silent_audio: bool = False) -> dict:
     base = Path(base_game).resolve()
     tgt = Path(target_game).resolve()
     wdir = tgt / "RESOURCE" / "WORLDS"
@@ -379,18 +703,21 @@ def build_intro_videos(base_game: str | Path, target_game: str | Path) -> dict:
         tmp = Path(td)
         l1 = wdir / "logo1.avi"
         l2 = wdir / "logo2.avi"
-        _build_logo1_title_avi(base, l1, tmp)
-        _build_logo2_story_avi(base, l2, tmp)
-    silenced = _silence_legacy_part1_intro_voice(tgt)
+        _build_logo1_title_avi(base, l1, tmp, silent_audio=silent_audio)
+        _build_logo2_story_avi(base, l2, tmp, silent_audio=silent_audio)
+    intro_fix = _remove_part1_mother_intro(tgt)
     return {
         "logo1_bytes": l1.stat().st_size,
         "logo2_bytes": l2.stat().st_size,
-        "silenced_part1_voices": silenced,
+        "silent_audio": silent_audio,
+        **intro_fix,
     }
 
 
 if __name__ == "__main__":
-    base = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\Game"
-    target = sys.argv[2] if len(sys.argv) > 2 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
-    res = build_intro_videos(base, target)
-    print(f"[INTRO-AVI] Built native Cinepak sequel intro videos! {res}")
+    pos_args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    silent = "--silent-audio" in sys.argv[1:]
+    base = pos_args[0] if len(pos_args) > 0 else r"C:\Users\vlado\Desktop\Корсары\Game"
+    target = pos_args[1] if len(pos_args) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    res = build_intro_videos(base, target, silent_audio=silent)
+    print(f"[INTRO-AVI] Built native AVI 1.0 Cinepak sequel intro videos & clean New Game start! {res}")

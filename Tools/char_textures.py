@@ -60,6 +60,7 @@ def _blend_fabric_onto_tf(
     fabric_weight: float = 0.48,
     keep_skin: bool = True,
     gold_cuff_bottom: bool = False,
+    force_opaque: bool = False,
 ) -> None:
     """Накладывает реальную фактуру ткани/кожи/бархата на текстуру сегмента персонажа с сохранением складок и кожи."""
     if not os.path.exists(src_path):
@@ -101,7 +102,7 @@ def _blend_fabric_onto_tf(
             strip = gold_q.resize((CHAR_TEX_SIZE, band_h), Image.Resampling.LANCZOS)
             out_im.paste(strip, (0, CHAR_TEX_SIZE - band_h - 14))
 
-    write_tf(dst_path, out_im, has_alpha=bool(meta["has_alpha"]), n_mips=6)
+    write_tf(dst_path, out_im, has_alpha=(False if force_opaque else bool(meta["has_alpha"])), n_mips=6)
 
 
 def build_character_accessory_atlases(target_tex_dir: str) -> None:
@@ -346,16 +347,18 @@ def _rework_tavernkeepers_and_npcs(base_tex_dir: str, target_tex_dir: str):
     ]:
         _blend_fabric_onto_tf(os.path.join(base_tex_dir, fn), os.path.join(target_tex_dir, fn), col, tile, 0.82, 0.56, keep_skin=True, gold_cuff_bottom=cuff)
 
-    # 3. Дамы (обновлённые шёлковые/бархатные платья в стиле Золотого Предела!)
+    # 3. Дамы (обновлённые шёлковые/бархатные платья в стиле Золотого Предела — force_opaque=True чинит битую 98% alpha=0 у Devka1_yubka.tf!)
     for fn, col in [
-        ("Dama_Body.tf",    (28, 96, 94)),
-        ("Dama_Yubka_sr.tf",(28, 96, 94)),
-        ("Dama_Bottom.tf",  (24, 82, 82)),
-        ("Dama_Plecho.tf",  (32, 102, 98)),
-        ("Devka_torse.tf",  (112, 42, 54)),
-        ("Devka_yubka.tf",  (96, 36, 46)),
+        ("Dama_Body.tf",     (28, 96, 94)),
+        ("Dama_Yubka_sr.tf", (28, 96, 94)),
+        ("Dama_Bottom.tf",   (24, 82, 82)),
+        ("Dama_Plecho.tf",   (32, 102, 98)),
+        ("Devka_torse.tf",   (112, 42, 54)),
+        ("Devka_yubka.tf",   (96, 36, 46)),
+        ("Devka1_torse.tf",  (124, 38, 46)),
+        ("Devka1_yubka.tf",  (102, 32, 42)),
     ]:
-        _blend_fabric_onto_tf(os.path.join(base_tex_dir, fn), os.path.join(target_tex_dir, fn), col, brocade, 0.78, 0.52, keep_skin=True)
+        _blend_fabric_onto_tf(os.path.join(base_tex_dir, fn), os.path.join(target_tex_dir, fn), col, brocade, 0.78, 0.52, keep_skin=True, force_opaque=True)
 
 
 def rework_all_character_textures(base_game_dir: str, target_game_dir: str):

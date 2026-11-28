@@ -7,8 +7,10 @@ import numpy as np
 from PIL import Image
 
 
-def encode_tga_16(img: Image.Image, alpha_mask: np.ndarray | None = None) -> bytes:
-    """Кодирует PIL.Image в 16-bit ARGB1555 TGA (bottom-left, desc=0x01, как в Storm 1.0)."""
+def encode_tga_16(img: Image.Image, alpha_mask: np.ndarray | None = None, *, opaque_bit: int = 1) -> bytes:
+    """Кодирует PIL.Image в 16-bit ARGB1555 TGA (bottom-left, desc=0x01, как в Storm 1.0).
+    Для оригинальных карточек IMAGES/GOODS/* в Sea Dogs 1.061 bit15=0 (opaque_bit=0).
+    """
     rgba = img.convert("RGBA")
     w, h = rgba.size
     arr = np.asarray(rgba, dtype=np.uint16)[::-1, :, :]
@@ -16,9 +18,15 @@ def encode_tga_16(img: Image.Image, alpha_mask: np.ndarray | None = None) -> byt
     g = (arr[:, :, 1] >> 3) & 0x1F
     b = (arr[:, :, 2] >> 3) & 0x1F
     if alpha_mask is None:
-        a = np.where(arr[:, :, 3] >= 128, 1, 0).astype(np.uint16)
+        if opaque_bit == 0:
+            a = np.where(arr[:, :, 3] >= 128, 0, 1).astype(np.uint16)
+        else:
+            a = np.where(arr[:, :, 3] >= 128, 1, 0).astype(np.uint16)
     else:
-        a = (alpha_mask[::-1, :] > 0).astype(np.uint16)
+        if opaque_bit == 0:
+            a = (alpha_mask[::-1, :] == 0).astype(np.uint16)
+        else:
+            a = (alpha_mask[::-1, :] > 0).astype(np.uint16)
     px = (a << 15) | (r << 10) | (g << 5) | b
     header = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, 16, 0x01)
     footer = b"\x00" * 8 + b"TRUEVISION-XFILE.\x00"
@@ -97,6 +105,71 @@ def write_tf(path: str, img: Image.Image, has_alpha: bool = False, n_mips: int |
             g = (arr[:, :, 1] >> 2) & 0x3F
             b = (arr[:, :, 2] >> 3) & 0x1F
             v = (r << 11) | (g << 5) | b
+        chunks_16.append(v.astype("<u2").tobytes())
+
+    q_ref = mips[0].convert("RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    raw_pal = q_ref.getpalette()[:768]
+    if len(raw_pal) < 768:
+        raw_pal = raw_pal + [0] * (768 - len(raw_pal))
+    pal_arr = np.zeros((256, 4), dtype=np.uint8)
+    pal_arr[:, :3] = np.array(raw_pal, dtype=np.uint8).reshape((256, 3))
+    pal_bytes = pal_arr.tobytes()
+
+    chunks_8: list[bytes] = []
+    for i, m in enumerate(mips):
+        if i == 0:
+            chunks_8.append(q_ref.tobytes())
+        else:
+            chunks_8.append(m.convert("RGB").quantize(palette=q_ref, dither=Image.Dither.NONE).tobytes())
+
+    with open(path, "wb") as f:
+        f.write(hdr + b"".join(chunks_16) + pal_bytes + b"".join(chunks_8))
+
+
+def write_tf_transparent(path: str, img: Image.Image, *, alpha_mode: int = 1, n_mips: int = 1) -> None:
+    """Записывает .tf с НАТИВНОЙ ИНВЕРТИРОВАННОЙ прозрачностью Storm 1.0 (compas-best, compas-new, obrooch4, guns_status):
+    - alpha_mode=1 (ARGB1555): bit15=0 -> ВИДИМЫЙ пиксель, bit15=1 -> ПРОЗРАЧНЫЙ пиксель.
+    - alpha_mode=2 (ARGB4444): nibble 0 -> 100% ВИДИМЫЙ, nibble 15 -> 100% ПРОЗРАЧНЫЙ.
+    На входе img — стандартный RGBA PIL.Image (255 = непрозрачный, 0 = прозрачный).
+    """
+    rgba0 = img.convert("RGBA")
+    w, h = rgba0.size
+    assert (w & (w - 1)) == 0 and (h & (h - 1)) == 0, f"TF size must be power-of-two, got {w}x{h}"
+    assert alpha_mode in (1, 2), f"alpha_mode must be 1 or 2, got {alpha_mode}"
+
+    flags = (n_mips << 24) | (n_mips << 16) | (alpha_mode << 8)
+    hdr = struct.pack("<4I", 0, flags, w, h)
+
+    mips: list[Image.Image] = []
+    mw, mh = w, h
+    for i in range(n_mips):
+        if i == 0:
+            mips.append(rgba0)
+        else:
+            mw = max(1, mw // 2)
+            mh = max(1, mh // 2)
+            mips.append(rgba0.resize((mw, mh), Image.Resampling.LANCZOS))
+
+    chunks_16: list[bytes] = []
+    for m in mips:
+        arr = np.asarray(m, dtype=np.uint16)
+        a_op = arr[:, :, 3]
+        if alpha_mode == 1:
+            # bit15 = 0 (opaque), bit15 = 1 (transparent)
+            t_bit = np.where(a_op >= 128, 0, 1).astype(np.uint16)
+            vis = (t_bit == 0)
+            r = np.where(vis, (arr[:, :, 0] >> 3) & 0x1F, 0).astype(np.uint16)
+            g = np.where(vis, (arr[:, :, 1] >> 3) & 0x1F, 0).astype(np.uint16)
+            b = np.where(vis, (arr[:, :, 2] >> 3) & 0x1F, 0).astype(np.uint16)
+            v = (t_bit << 15) | (r << 10) | (g << 5) | b
+        else:
+            # ARGB4444: 0 = opaque, 15 = transparent
+            t4 = np.clip(15 - np.rint(a_op.astype(np.float32) * 15.0 / 255.0), 0, 15).astype(np.uint16)
+            vis = (t4 < 15)
+            r = np.where(vis, (arr[:, :, 0] >> 4) & 0x0F, 0).astype(np.uint16)
+            g = np.where(vis, (arr[:, :, 1] >> 4) & 0x0F, 0).astype(np.uint16)
+            b = np.where(vis, (arr[:, :, 2] >> 4) & 0x0F, 0).astype(np.uint16)
+            v = (t4 << 12) | (r << 8) | (g << 4) | b
         chunks_16.append(v.astype("<u2").tobytes())
 
     q_ref = mips[0].convert("RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)

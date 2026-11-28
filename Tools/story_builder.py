@@ -23,6 +23,7 @@ for p in (str(SCRIPT_DIR), str(ROOT_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from Design.WorldAtlas import FACTIONS, ISLANDS
 from story_sdk import (
     GoldenReachStoryBuilder,
     DialogChoice,
@@ -43,6 +44,10 @@ RETIRED_STOCK_NPCS = [
     "Hugo Lumbermill", "James Callow", "Adam Mullen", "Andrew Shoo",
     "Padre Ignacio", "Artois de Moulette", "Diego Salvatore", "Edmundo Marques",
     "Maurikio Camentata", "Billy - Town Guard", "Theodore",
+    # Дополнительные остатки 1-й части (старые квесты/инквизиция/работорговля/осады/несуществующие острова)
+    "Pegleg Berquist", "Vivienne Bordue", "Julio Nederedas",
+    "English Guard", "French Guard", "Spanish Guard",
+    "Priest", "Inquisitor", "Slave-driver", "Beggar", "Henry Malcolm",
 ]
 
 
@@ -90,19 +95,112 @@ def _setup_items_and_stock_cast(c: GoldenReachStoryBuilder) -> dict:
     for iid, stem, rname, rdesc in items:
         c.rename_item(iid, stem, rname, rdesc)
 
+    # 1б. Зачистка всех оставшихся описаний предметов и кораблей от следов 1-й части
+    legacy_items_clean = [
+        ("Araines_ring", "Перстень Капитана",
+         "Тяжелый золотой перстень с морским компасом, найденный среди трофеев в проливах Золотого Предела."),
+        ("Bijou_note", "Депеша Консула",
+         "Запечатанная депеша Консула Селины Делакруа из Фарос-Норда для обсерватории Мыса Солярис."),
+        ("Black_mark", "Метка Совета Туманов",
+         "Выжженный на пергаменте знак Совета Лоцманов -- суровое предупреждение нарушителям кодекса Братства."),
+        ("bottle_rum", "Бутылка Рома",
+         "Крепкий душистый ром Золотого Предела, купленный в таверне Порт-Аурелии."),
+        ("bottle_wine", "Бутылка Вина",
+         "Бутыль выдержанного вина из погребов Лиги Маяков."),
+        ("Brin_letter", "Депеша Адмирала Грейвса",
+         "Запечатанный приказ Адмирала Харлана Грейвса из Золотой Гавани о патрулировании Внутреннего Моря."),
+        ("Bromont_note", "Донесение Лиги",
+         "Тайное донесение разведчика Лиги Маяков о движении эскадр в центральных проливах."),
+        ("Camentata_letter", "Записка контрабандиста",
+         "Мятая записка с шифрованными координатами тайной бухты в Туманном Поясе."),
+        ("cannons", "Крепостные Орудия",
+         "Тяжелые 48-фунтовые крепостные пушки с бастионов Белой Бухты. Слишком массивны для обычных портов корабля."),
+        ("crystal", "Горный Хрусталь",
+         "Прозрачный горный хрусталь для шлифовки линз маяков и навигационных приборов Золотого Предела."),
+        ("dagger", "Золоченый Кинжал",
+         "Старинный кортик из закаленной стали, украшенный золотом и гранеными рубинами мастеров Вулканической Дуги."),
+        ("F_ring", "Фамильный Перстень",
+         "Изящное серебряное кольцо с жемчужиной -- памятная реликвия капитанов Архипелага Маяков."),
+        ("Grass", "Целебные Травы Предела",
+         "Пучок редких горных трав с вулканических склонов, из которых судовые лекари готовят настойки."),
+        ("Idol", "Золотой Идол Первооткрывателей",
+         "Тяжелая золотая статуэтка древних мореходов, найденная у подводных рифов Золотого Предела."),
+        ("lubber_head", "Черная Метка Братства",
+         "Трофейный знак поверженного капитана-ренегата, добытый в водах Приюта Туманов."),
+        ("McMellon_first", "Сводка Разведки Предела",
+         "Срочная сводка о переброске флотов в центральных проливах Золотого Предела."),
+        ("McMellon_second", "Приказ Совета Капитанов",
+         "Послание вольных капитанов с призывом собраться в гавани Порт-Аурелии."),
+        ("Medallion_2", "Астролябия Разлома (с кольцами)",
+         "Древняя бронзовая астролябия Первооткрывателей с сияющей гравировкой звездного неба Золотого Предела."),
+        ("Mercadal_to_muntral", "Приказ Командора",
+         "Воинское предписание Великого Командора Родриго де Вальдеса из Бастиона Вулкан в арсенал Сан-Ферро."),
+        ("mortons_to_beltrop", "Письмо Биржи Братству",
+         "Закрытое послание Директора Кассиана Ворна Архилоцману Корвину Вейлу о перемирии в проливах."),
+        ("Mortons_to_Brin", "Директива Синдиката",
+         "Официальный циркуляр Биржи Компаса для Адмирала Харлана Грейвса в Золотой Гавани."),
+        ("Promissory", "Вексель Биржи",
+         "Именной торговый вексель, заверенный печатью конторы Фарос-Норда."),
+        ("sack", "Мешок с товаром",
+         "Плотно перевязанный холщовый мешок с образцами груза из складов Золотой Гавани."),
+        ("Sertificate", "Грамота Союза",
+         "Торжественное свидетельство о союзе, скрепленное печатью ратуши Фарос-Норда."),
+        ("Sketches", "Чертежи Корабела",
+         "Детальные чертежи парусов и рангоута, выполненные лучшими мастерами верфей Золотого Предела."),
+        ("Spyglass_1", "Потертая Подзорная Труба",
+         "Медная подзорная труба, уцелевшая в каюте 'Златокрыла' после прорыва сквозь Западный Разлом. Помогает разглядеть флаги и силуэты кораблей на горизонте."),
+        ("T_wood", "Редкая Древесина Предела",
+         "Прочная благородная древесина из дальних бухт архипелага, высоко ценимая мастерами-корабелами."),
+        ("Treasure_map", "Старинная Лоция",
+         "Выцветшая карта морских течений Золотого Предела с пометками о тайных якорных стоянках."),
+    ]
+    for stem, rname, rdesc in legacy_items_clean:
+        c.set_item_text(stem, rname, rdesc)
+
+    legacy_ships_clean = [
+        ("battleship",
+         "Мощный боевой линкор первого ранга. Такие громадные суда составляют основу ударных эскадр четырех держав Золотого Предела и несут сокрушительную бортовую артиллерию."),
+        ("caravel",
+         "Проворное и мореходное парусное судно, любимое исследователями и купцами Золотого Предела. Отлично держит волну в узких проливах и на открытой воде."),
+        ("galleon",
+         "Тяжелый и надежный грузовой галеон, способный перевозить огромные партии пряностей и золота через Внутреннее Море. Из-за грузности требует умелого прикрытия."),
+        ("nBilander",
+         "Улучшенный быстроходный биландер верфей Лиги Маяков. Корабелы облегчили рангоут и расширили трюм, сделав его идеальным для рейсов между островами."),
+        ("ncaravel",
+         "Модернизированная каравелла с усиленным корпусом и вместительным трюмом. Создана для дальних торговых переходов между четырьмя регионами архипелага."),
+        ("VFrigat",
+         "Быстрый и маневренный военный фрегат, гордость флотов Золотого Предела. Сочетает высокую скорость с мощным залпом и опасен даже для линейных кораблей."),
+        ("wargalleon",
+         "Тяжеловооруженный военный галеон с усиленной обшивкой и многочисленной командой. Настоящая плавучая батарея, незаменимая при штурме береговых фортов."),
+    ]
+    for sstem, sdesc in legacy_ships_clean:
+        c.set_ship_text(sstem, sdesc)
+
     for pid in RETIRED_STOCK_NPCS:
         c.retire_stock_npc(pid)
 
-    # 2. Переименование 6 Fake-двойников губернаторов (на случай осад/захватов городов движком!)
-    for fake_id, new_nm in [
-        ("Fake Mortons",    "Директор Кассиан Ворн"),
-        ("Fake Brin",       "Адмирал Харлан Грейвс"),
-        ("Fake de Bijou",   "Консул Селина Делакруа"),
-        ("Fake Montferrat", "Магистр Анри Валуа"),
-        ("Fake Mercadal",   "Командор Родриго Вальдес"),
-        ("Fake Muntral",    "Кастелян Альваро Кортес"),
+    # 2. Переименование и чистые диалоги 6 Fake-двойников губернаторов (на случай осад/захватов городов движком!)
+    for fake_id, new_nm, port_ru in [
+        ("Fake Mortons",    "Директор Кассиан Ворн",   "Порт-Аурелии"),
+        ("Fake Brin",       "Адмирал Харлан Грейвс",   "Золотой Гавани"),
+        ("Fake de Bijou",   "Консул Селина Делакруа",  "Фарос-Норда"),
+        ("Fake Montferrat", "Магистр Анри Валуа",      "Мыса Солярис"),
+        ("Fake Mercadal",   "Командор Родриго Вальдес","Бастиона Вулкан"),
+        ("Fake Muntral",    "Кастелян Альваро Кортес", "Сан-Ферро"),
     ]:
-        c.rework_stock_npc(fake_id, new_nm, None)
+        fb = c.rework_stock_npc(fake_id, new_nm, "common")
+        fb.ensure_greeting(
+            f"Гарнизон {port_ru} сложил оружие, капитан Шарп. Я {new_nm}. "
+            f"Город в вашей власти -- распоряжайтесь им с честью в водах Золотого Предела."
+        )
+
+    # 2б. Переименование 9 комендантов фортов с английского "Fort Commandant" на русский
+    for fort_pid in (
+        "E_Highrock", "E_Tendales", "E_deadisland",
+        "F_Belflor", "F_Omory", "F_Orange",
+        "S_GA", "S_Ballena", "S_Caimano",
+    ):
+        c.rework_stock_npc(fort_pid, "Комендант форта", None)
 
     # 3. 7 главных лидеров держав + Гектор Флинт (бывший Olaf Ulsson) — 100% новые имена и новые диалоги!
     d = {}
@@ -273,9 +371,148 @@ def _setup_items_and_stock_cast(c: GoldenReachStoryBuilder) -> dict:
         )
         d[f"cit_{pid}"] = cb
 
+    # 5в. Переработка ВСЕХ оставшихся уличных горожан и стражников в других 13 городах под мир Золотого Предела!
+    # Ни одного упоминания Англии/Франции/Испании/Европы/Хайрока/Бельфлора/Белтропа/Мортонса/матери!
+    isl_by_id = {isl.id.lower(): isl for isl in ISLANDS}
+    other_city_npcs = [
+        # (person_id, new_ru_name, island_id, is_guard)
+        # Фарос-Норд (Belflor, Лига Маяков)
+        ("Antuan Nanet",           "Портной Антуан",        "Belflor", False),
+        ("Aurel - Town Guard",     "Стражник Фароса",       "Belflor", True),
+        ("Bruyant - Town Guard",   "Дозорный Маяка",        "Belflor", True),
+        ("Diana Merle",            "Диана Мерле",           "Belflor", False),
+        ("Fromony",                "Картограф Фромони",     "Belflor", False),
+        ("Gaumardas Troyes",       "Купец Гамардас",        "Belflor", False),
+        ("Girars - Town Guard",    "Гвардеец Лиги",         "Belflor", True),
+        ("Hervisse - Town Guard",  "Часовой гавани",        "Belflor", True),
+        ("Josef Touriet",          "Матрос Жозеф",          "Belflor", False),
+        ("Tavern Girl",            "Служанка Жанна",        "Belflor", False),
+        # Мыс Солярис (d'Orange, Лига Маяков)
+        ("Beuve Pomponne",         "Художник Беве",         "d'Orange", False),
+        ("Hugues Ronnay",          "Шкипер Хьюго",          "d'Orange", False),
+        ("Jean Mello",             "Винодел Жан",           "d'Orange", False),
+        ("Margarita Chappes",      "Маргарита Шаппе",       "d'Orange", False),
+        ("Old Woman",              "Травница Агнес",        "d'Orange", False),
+        ("Pepin - Town Guard",     "Стражник Соляриса",     "d'Orange", True),
+        ("Pierre Samois",          "Купец Пьер",            "d'Orange", False),
+        ("Raoul - Town Guard",     "Гвардеец Лиги",         "d'Orange", True),
+        ("Raymond Gotier",         "Ювелир Раймонд",        "d'Orange", False),
+        ("Tancrede - Town Guard",  "Дозорный обсерватории", "d'Orange", True),
+        ("Vincent - Town Guard",   "Часовой Лиги",          "d'Orange", True),
+        # Белая Бухта (Omory, Лига Маяков)
+        ("Beaudonnier - Town Guard", "Стражник Белой Бухты","Omory", True),
+        ("Blacksmith",             "Кузнец Марсель",        "Omory", False),
+        ("Fromondin Dampierre",    "Корабел Дампьер",       "Omory", False),
+        ("Housewife",              "Горожанка Клер",        "Omory", False),
+        ("Philippe - Town Guard",  "Гвардеец Лиги",         "Omory", True),
+        # Сент-Астро (Kerrat, Лига Маяков)
+        ("Gueri - Town Guard",     "Стражник виадука",      "Kerrat", True),
+        ("Huidemar Forez",         "Лоцман Гидемар",        "Kerrat", False),
+        ("Renouart - Town Guard",  "Дозорный Сент-Астро",   "Kerrat", True),
+        # Порт-Верити (Tchia Hoa, Лига Маяков)
+        ("Abelard Chalon",         "Разведчик Абелар",      "Tchia Hoa", False),
+        # Золотая Гавань (Tendales, Золотой Синдикат)
+        ("Catherine Kenneth",      "Катрин Кеннет",         "Tendales", False),
+        ("Docker",                 "Портовый грузчик",      "Tendales", False),
+        ("Maximilian Ferguson",    "Маклер Фергюсон",       "Tendales", False),
+        ("Merchant",               "Купец Синдиката",       "Tendales", False),
+        ("Patrick - Town Guard",   "Гвардеец Синдиката",    "Tendales", True),
+        ("Pete - Town Guard",      "Стражник доков",        "Tendales", True),
+        ("Timothy - Town Guard",   "Дозорный Гавани",       "Tendales", True),
+        ("Tommy - Town Guard",     "Часовой Биржи",         "Tendales", True),
+        ("William Shakesbeer",     "Летописец Вильям",      "Tendales", False),
+        # Форт-Казначей (DeadIsland, Золотой Синдикат)
+        ("Carl - Town Guard",      "Гвардеец Казначея",     "DeadIsland", True),
+        ("Poor man",               "Бывший матрос",         "DeadIsland", False),
+        ("Robert - Town Guard",    "Стражник складов",      "DeadIsland", True),
+        ("Worker",                 "Плотник верфи",         "DeadIsland", False),
+        # Остров Компаса (Itkal, Золотой Синдикат)
+        ("Jane",                   "Горожанка Джейн",       "Itkal", False),
+        ("Jeffrey - Town Guard",   "Стражник Компаса",      "Itkal", True),
+        ("Peasant",                "Рыбак Острова",         "Itkal", False),
+        ("Richard - Town Guard",   "Гвардеец Синдиката",    "Itkal", True),
+        # Бастион Вулкан (avilia, Железная Армада)
+        ("Alejandro Hondureno",    "Оружейник Алехандро",   "avilia", False),
+        ("Carlos - Town Guard",    "Гвардеец Армады",       "avilia", True),
+        ("Cecilia Kahero",         "Сесилия Кахеро",        "avilia", False),
+        ("Claudio Tonto",          "Матрос Клаудио",        "avilia", False),
+        ("Emilia Gozaro",          "Эмилия Гозаро",         "avilia", False),
+        ("Enrique Taponaro",       "Боцман Энрике",         "avilia", False),
+        ("Ernesto Hoccilius",      "Литейщик Эрнесто",      "avilia", False),
+        ("Jose - Town Guard",      "Стражник Бастиона",     "avilia", True),
+        ("Juan - Town Guard",      "Часовой цитадели",      "avilia", True),
+        ("Rinaldo - Town Guard",   "Дозорный Вулкана",      "avilia", True),
+        # Сан-Ферро (Ballena, Железная Армада)
+        ("Alonso - Town Guard",    "Гвардеец Сан-Ферро",    "Ballena", True),
+        ("Benito Stanozzi",        "Ювелир Бенито",         "Ballena", False),
+        ("Carlotta Fellidad",      "Карлотта Фелидад",      "Ballena", False),
+        ("Domingues - Town Guard", "Стражник арсенала",     "Ballena", True),
+        ("Geraldo Estimosa",       "Купец Геральдо",        "Ballena", False),
+        ("Gonzalo - Town Guard",   "Часовой Армады",        "Ballena", True),
+        ("Isabel Cercpalido",      "Изабель Керпалидо",     "Ballena", False),
+        ("Jaime Zingermann",       "Инженер Хайме",         "Ballena", False),
+        ("Mathias Kandido",        "Мастер Матиас",         "Ballena", False),
+        ("Miguel - Town Guard",    "Дозорный причала",      "Ballena", True),
+        ("Rodolfo Pensativo",      "Канонир Родольфо",      "Ballena", False),
+        # Крепость Алого Креста (sinistra, Железная Армада)
+        ("Adoncia Villabajo",      "Адонисия",              "sinistra", False),
+        ("Baltasar - Town Guard",  "Стражник Крепости",     "sinistra", True),
+        ("Fisherman",              "Рыбак пролива",         "sinistra", False),
+        ("Lencho Di Capina",       "Матрос Ленчо",          "sinistra", False),
+        ("Leon",                   "Кузнец Леон",           "sinistra", False),
+        ("Manuel - Town Guard",    "Гвардеец Армады",       "sinistra", True),
+        # Порт-Базальт (Caimano, Железная Армада)
+        ("Fiscal Official",        "Сборщик пошлин",        "Caimano", False),
+        ("Gabriel - Town Guard",   "Стражник Базальта",     "Caimano", True),
+        ("Peralta de Riveira",     "Шкипер Перальта",       "Caimano", False),
+        ("Rodrigo - Town Guard",   "Гвардеец Армады",       "Caimano", True),
+        # Приют Туманов (Gray Sails, Братство Туманов)
+        ("Bill Powdersack",        "Канонир Билл",          "Gray Sails", False),
+        ("Fence",                  "Скупщик трофеев",       "Gray Sails", False),
+        ("Pirate",                 "Корсар Братства",       "Gray Sails", False),
+        # Риф Вольных Парусов (Shark Island, Братство Туманов)
+        ("Farmer",                 "Островитянин Сэм",      "Shark Island", False),
+        ("Invalid",                "Старый боцман",         "Shark Island", False),
+        ("Member of Brotherhood",  "Лоцман Братства",       "Shark Island", False),
+    ]
+    for idx_n, (pid, rname, isl_id, is_guard) in enumerate(other_city_npcs):
+        spec = isl_by_id[isl_id.lower()]
+        fac = FACTIONS[spec.nation]
+        nb = c.rework_stock_npc(pid, rname, "common")
+        if is_guard:
+            greet_variants = [
+                f"Порядок в порту {spec.ru_name} держит {fac.ru_name}, капитан. Держите клинок в ножнах и соблюдайте устав гавани.",
+                f"Стой, капитан! Вы в землях державы {fac.ru_name} -- порт {spec.ru_name}. Если пришли торговать или по делу, проходите.",
+                f"Спокойного ветра, капитан. Наш гарнизон в порту {spec.ru_name} несет службу день и ночь -- проливы нынче неспокойны.",
+            ]
+            nb.ensure_greeting(greet_variants[idx_n % len(greet_variants)])
+            nb.add_topic(
+                "port_info",
+                f"Расскажите про порт {spec.ru_name}.",
+                f"{spec.ru_name} -- важный опорный порт региона {spec.region}. Им владеет {fac.ru_name}. "
+                f"Таверну, торговую лавку и верфь найдете прямо на главной площади, а выход к кораблю -- у портовой арки.",
+                [("Благодарю за службу.", "exit", None)],
+                initial=True,
+            )
+        else:
+            cit_variants = [
+                f"Добрый день, капитан! Я {rname}. В порту {spec.ru_name} сейчас только и говорят о проливах Золотого Предела и древнем Гроте Первооткрывателей.",
+                f"Редкий гость в гавани {spec.ru_name}! Я {rname}. Торговля здесь кипит, но у проливов то и дело замечают черные паруса ренегатов.",
+                f"Попутного ветра, капитан! Загляните в местную таверну -- в порту {spec.ru_name} всегда найдутся свежие контракты и вести от моряков.",
+            ]
+            nb.ensure_greeting(cit_variants[idx_n % len(cit_variants)])
+            nb.add_topic(
+                "local_rumor",
+                "Что нового слышно в Золотом Пределе?",
+                f"Говорят, все четыре державы -- Золотой Синдикат, Лига Маяков, Железная Армада и Братство Туманов -- ищут три Кольца Астролябии. "
+                f"А в порту {spec.ru_name} купцы хорошо платят за ходовые грузы!",
+                [("Спасибо за вести.", "exit", None)],
+                initial=True,
+            )
+
     # 6. Заселение 7 СОВЕРШЕННО НОВЫХ ОСТРОВОВ (+ портов без таверны/верфи) живыми трактирщиками, торговцами и корабелами!
     new_ports = [
-        ("GR_Birse",     "england", "Порт-Меркурии",     "Малкольм Пайк",  "Эдвард Холл",    "Грэм Киль"),
+        ("GR_Birse",     "england", "Порт-Меркурии",     "Мартин Пайк",    "Эдвард Холл",    "Грэм Киль"),
         ("GR_Crown",     "england", "Скале Акционеров",  "Дэвид Кларк",    "Ричард Скотт",   "Брюс Дуб"),
         ("GR_Caldera",   "spain",   "Кальдере Железа",   "Хорхе Бланко",   "Серхио Кастро",  "Мигель Фуэго"),
         ("GR_Blackreef", "pirate",  "Черной Лагуне",     "Одноглазый Билл","Сэм Шелк",       "Том Смола"),

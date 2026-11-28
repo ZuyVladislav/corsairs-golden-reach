@@ -468,13 +468,17 @@ def build_new_ship_textures_and_cards(base_game: Path, target_game: Path) -> dic
         # 3. Карточка корабля 231x193 16-bit TGA для Верфи и экрана Корабля!
         art_p = ROOT_DIR / "Assets" / "ships" / spec.art_file
         if art_p.is_file():
-            card = Image.open(art_p).convert("RGB").resize((231, 193), Image.Resampling.LANCZOS)
+            raw_card = Image.open(art_p).convert("RGB")
+            if spec.id == "gr_zlatokryl":
+                rw, rh = raw_card.size
+                raw_card = raw_card.crop((48, 42, rw - 48, rh - 44))
+            card = raw_card.resize((231, 193), Image.Resampling.LANCZOS)
         else:
             card = Image.new("RGB", (231, 193), spec.hull_rgb)
         cdr = ImageDraw.Draw(card)
         cdr.rectangle([0, 0, 230, 192], outline=(218, 178, 86), width=2)
         cdr.rectangle([2, 2, 228, 190], outline=(48, 34, 18), width=1)
-        (tgt_cards / f"{spec.id}_lg.tga").write_bytes(encode_tga_16(card))
+        (tgt_cards / f"{spec.id}_lg.tga").write_bytes(encode_tga_16(card, opaque_bit=0))
 
         # 4. Русское имя и описание (.nme / .txt)
         (tgt_txt / f"{spec.id}.nme").write_bytes(_safe_cp1251(spec.ru_name))

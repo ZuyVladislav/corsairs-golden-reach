@@ -53,11 +53,15 @@ def clear_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def add_box(bm, cx, cy, cz, sx, sy, sz, mat_idx=0, uv_scale=1.0, rot_z=0.0):
-    """Добавляет коробку в bmesh в координатах Sea Dogs (X, Y-вверх, Z) -> внутри bmesh храним прямо в (X, Y, Z) SD!"""
-    # Чтобы не путаться с осями, работаем в bmesh с X=right, Y=depth(SD Z), Z=up(SD Y), а потом конвертируем.
-    # Параметры функции: cx, cy (вверх!), cz (глубина), sx, sy (высота), sz (глубина).
-    mat_t = Matrix.Translation((cx, cz, cy)) @ Matrix.Rotation(rot_z, 4, "Z") @ Matrix.Diagonal((sx, sz, sy, 1.0))
+def add_box(bm, cx, cy, cz, sx, sy, sz, mat_idx=0, uv_scale=1.0, rot_z=0.0, rot_x=0.0, rot_y=0.0):
+    """Добавляет коробку в bmesh в координатах Sea Dogs (X, Y-вверх, Z) -> внутри bmesh храним (X_sd, Z_sd, Y_up)."""
+    # Параметры: cx, cy (вверх!), cz (глубина), sx, sy (высота), sz (глубина).
+    mat_r = Matrix.Rotation(rot_z, 4, "Z")
+    if rot_y:
+        mat_r = mat_r @ Matrix.Rotation(rot_y, 4, "Y")
+    if rot_x:
+        mat_r = mat_r @ Matrix.Rotation(rot_x, 4, "X")
+    mat_t = Matrix.Translation((cx, cz, cy)) @ mat_r @ Matrix.Diagonal((sx, sz, sy, 1.0))
     ret = bmesh.ops.create_cube(bm, size=1.0, matrix=mat_t)
     verts = ret["verts"]
     vset = set(verts)
@@ -78,8 +82,42 @@ def add_box(bm, cx, cy, cz, sx, sy, sz, mat_idx=0, uv_scale=1.0, rot_z=0.0):
                 loop[uv_layer].uv = (u, v)
 
 
-def add_cylinder(bm, cx, cy, cz, radius, height, segs=12, mat_idx=0, uv_scale=1.0, cap_ends=True):
-    mat_t = Matrix.Translation((cx, cz, cy))
+def add_beam_between(bm, p0_sd, p1_sd, thick_w, thick_h=None, mat_idx=0, uv_scale=0.6):
+    """Строит идеально состыкованную балку/подкос/лестничную тетиву между двумя точками в СК Sea Dogs (x, y_up, z)."""
+    if thick_h is None:
+        thick_h = thick_w
+    a = Vector((p0_sd[0], p0_sd[2], p0_sd[1]))
+    b = Vector((p1_sd[0], p1_sd[2], p1_sd[1]))
+    vec = b - a
+    length = vec.length
+    if length < 1e-5:
+        return
+    mid = (a + b) * 0.5
+    quat = vec.to_track_quat("Z", "Y")
+    mat_t = Matrix.Translation(mid) @ quat.to_matrix().to_4x4() @ Matrix.Diagonal((thick_w, thick_h, length, 1.0))
+    ret = bmesh.ops.create_cube(bm, size=1.0, matrix=mat_t)
+    vset = set(ret["verts"])
+    uv_layer = bm.loops.layers.uv.verify()
+    inv_m = (Matrix.Translation(mid) @ quat.to_matrix().to_4x4()).inverted()
+    for f in bm.faces:
+        if all(v in vset for v in f.verts):
+            f.material_index = mat_idx
+            for loop in f.loops:
+                lco = inv_m @ loop.vert.co
+                loop[uv_layer].uv = ((lco.x + lco.y) * uv_scale, lco.z * uv_scale)
+
+
+def add_cylinder(bm, cx, cy, cz, radius, height, segs=12, mat_idx=0, uv_scale=1.0, cap_ends=True, rot_x=0.0, rot_y=0.0, rot_z=0.0):
+    """Добавляет цилиндр в СК Sea Dogs (по умолчанию вертикальный вдоль Y_up; rot_x=pi/2 разворачивает лицом на +Z/-Z)."""
+    mat_r = Matrix.Identity(4)
+    if rot_z:
+        mat_r = mat_r @ Matrix.Rotation(rot_z, 4, "Z")
+    if rot_y:
+        mat_r = mat_r @ Matrix.Rotation(rot_y, 4, "Y")
+    if rot_x:
+        mat_r = mat_r @ Matrix.Rotation(rot_x, 4, "X")
+    mat_t = Matrix.Translation((cx, cz, cy)) @ mat_r
+    inv_m = mat_t.inverted()
     ret = bmesh.ops.create_cone(
         bm,
         cap_ends=cap_ends,
@@ -92,17 +130,35 @@ def add_cylinder(bm, cx, cy, cz, radius, height, segs=12, mat_idx=0, uv_scale=1.
     )
     vset = set(ret["verts"])
     uv_layer = bm.loops.layers.uv.verify()
+    inv_r = mat_r.inverted().to_3x3()
     for f in bm.faces:
         if all(v in vset for v in f.verts):
             f.material_index = mat_idx
+            ln = inv_r @ f.normal
+            is_cap = abs(ln.z) > 0.75
             for loop in f.loops:
-                co = loop.vert.co
-                ang = math.atan2(co.y - cz, co.x - cx) / (2.0 * math.pi) + 0.5
-                loop[uv_layer].uv = (ang * radius * 6.28 * uv_scale, (co.z - (cy - height * 0.5)) * uv_scale)
+                lco = inv_m @ loop.vert.co
+                if is_cap:
+                    # Плоская проекция на торцах (идеально для циферблатов часов и крышек!)
+                    u = (lco.x / max(1e-4, radius * 2.0) + 0.5) * uv_scale
+                    v = (lco.y / max(1e-4, radius * 2.0) + 0.5) * uv_scale
+                    loop[uv_layer].uv = (u, v)
+                else:
+                    ang = math.atan2(lco.y, lco.x) / (2.0 * math.pi) + 0.5
+                    loop[uv_layer].uv = (ang * radius * 6.28 * uv_scale, (lco.z + height * 0.5) * uv_scale)
 
 
-def add_cone(bm, cx, cy, cz, r1, r2, height, segs=12, mat_idx=0, uv_scale=1.0):
-    mat_t = Matrix.Translation((cx, cz, cy))
+def add_cone(bm, cx, cy, cz, r1, r2, height, segs=12, mat_idx=0, uv_scale=1.0, rot_x=0.0, rot_y=0.0, rot_z=0.0):
+    """Добавляет усечённый конус в СК Sea Dogs (rot_x=pi переворачивает остриём вниз — идеально для сталактитов!)."""
+    mat_r = Matrix.Identity(4)
+    if rot_z:
+        mat_r = mat_r @ Matrix.Rotation(rot_z, 4, "Z")
+    if rot_y:
+        mat_r = mat_r @ Matrix.Rotation(rot_y, 4, "Y")
+    if rot_x:
+        mat_r = mat_r @ Matrix.Rotation(rot_x, 4, "X")
+    mat_t = Matrix.Translation((cx, cz, cy)) @ mat_r
+    inv_m = mat_t.inverted()
     ret = bmesh.ops.create_cone(
         bm,
         cap_ends=True,
@@ -119,9 +175,50 @@ def add_cone(bm, cx, cy, cz, r1, r2, height, segs=12, mat_idx=0, uv_scale=1.0):
         if all(v in vset for v in f.verts):
             f.material_index = mat_idx
             for loop in f.loops:
-                co = loop.vert.co
-                ang = math.atan2(co.y - cz, co.x - cx) / (2.0 * math.pi) + 0.5
-                loop[uv_layer].uv = (ang * max(r1, r2) * 5.0 * uv_scale, (co.z - (cy - height * 0.5)) * uv_scale)
+                lco = inv_m @ loop.vert.co
+                ang = math.atan2(lco.y, lco.x) / (2.0 * math.pi) + 0.5
+                loop[uv_layer].uv = (ang * max(r1, r2) * 5.0 * uv_scale, (lco.z + height * 0.5) * uv_scale)
+
+
+def add_ring_sd(bm, cx, cy, cz, r_major, r_minor, segs_major=20, segs_minor=6, mat_idx=0, uv_scale=1.0, rot_x=0.0, rot_y=0.0, rot_z=0.0):
+    """Добавляет замкнутый 3D-тор (кольцо) в СК Sea Dogs. Без поворотов лежит горизонтально; rot_x=pi/2 ставит вертикально лицом на +Z/-Z."""
+    mat_r = Matrix.Identity(4)
+    if rot_z:
+        mat_r = mat_r @ Matrix.Rotation(rot_z, 4, "Z")
+    if rot_y:
+        mat_r = mat_r @ Matrix.Rotation(rot_y, 4, "Y")
+    if rot_x:
+        mat_r = mat_r @ Matrix.Rotation(rot_x, 4, "X")
+    mat_t = Matrix.Translation((cx, cz, cy)) @ mat_r
+    uv_layer = bm.loops.layers.uv.verify()
+    grid = []
+    for i in range(segs_major):
+        a = 2.0 * math.pi * i / float(segs_major)
+        ca, sa = math.cos(a), math.sin(a)
+        ring = []
+        for j in range(segs_minor):
+            b = 2.0 * math.pi * j / float(segs_minor)
+            cb, sb = math.cos(b), math.sin(b)
+            rr = r_major + r_minor * cb
+            lpt = Vector((rr * ca, rr * sa, r_minor * sb))
+            wpt = mat_t @ lpt
+            ring.append(bm.verts.new((wpt.x, wpt.y, wpt.z)))
+        grid.append(ring)
+    for i in range(segs_major):
+        ni = (i + 1) % segs_major
+        u0 = (i / float(segs_major)) * r_major * 4.0 * uv_scale
+        u1 = ((i + 1) / float(segs_major)) * r_major * 4.0 * uv_scale
+        for j in range(segs_minor):
+            nj = (j + 1) % segs_minor
+            v0 = (j / float(segs_minor)) * uv_scale
+            v1 = ((j + 1) / float(segs_minor)) * uv_scale
+            try:
+                f = bm.faces.new((grid[i][j], grid[ni][j], grid[ni][nj], grid[i][nj]))
+                f.material_index = mat_idx
+                for lp, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+                    lp[uv_layer].uv = uv
+            except ValueError:
+                pass
 
 
 def add_quad_sd(bm, p0, p1, p2, p3, mat_idx=0, uvs=None):
@@ -185,22 +282,26 @@ def bmesh_to_cff_tris(
     sun_col=(0.62, 0.58, 0.48),
     flip_winding: bool = False,
     bake_ao: bool = True,
+    emissive_mats: dict[int, tuple[int, int, int]] | None = None,
+    ao_limit_xy: float | None = None,
+    ao_limit_z: float | None = None,
 ) -> dict[str, list]:
     """Триангулирует bmesh и переводит из Blender (x, z_sd, y_sd) в Sea Dogs (x, y_up, z).
     При bake_ao=True выполняет адаптивное подразделение крупных граней и запекает
     24-лучевой Raytraced Ambient Occlusion + мягкие солнечные тени через BVHTree!"""
     is_outdoor = sun_dir is not None
-    limit_xy = 14.5 if is_outdoor else 6.0
+    limit_xy = ao_limit_xy if ao_limit_xy is not None else (14.5 if is_outdoor else 6.0)
+    limit_z = ao_limit_z if ao_limit_z is not None else (6.0 if is_outdoor else 3.5)
 
     if bake_ao and len(bm.faces) > 8:
-        max_edge = 1.05 if is_outdoor else 0.42
+        max_edge = 1.05 if (is_outdoor or limit_xy > 8.5) else 0.42
         for _ in range(5):
             long_edges = []
             for e in bm.edges:
                 if e.calc_length() <= max_edge:
                     continue
                 mid = (e.verts[0].co + e.verts[1].co) * 0.5
-                if abs(mid.x) <= limit_xy and abs(mid.y) <= limit_xy and mid.z <= (6.0 if is_outdoor else 3.5):
+                if abs(mid.x) <= limit_xy and abs(mid.y) <= limit_xy and mid.z <= limit_z:
                     long_edges.append(e)
             if not long_edges:
                 break
@@ -212,7 +313,7 @@ def bmesh_to_cff_tris(
     tris_by_tex: dict[str, list] = {}
 
     bvh = BVHTree.FromBMesh(bm) if (bake_ao and len(bm.faces) > 8) else None
-    ao_radius = 2.6 if is_outdoor else 1.25
+    ao_radius = 2.6 if (is_outdoor or limit_xy > 8.5) else 1.25
     ao_strength = 0.62 if is_outdoor else 0.68
     sun_bl = None
     sun_offsets: list[Vector] = []
@@ -231,7 +332,9 @@ def bmesh_to_cff_tris(
     for f in bm.faces:
         if len(f.loops) != 3:
             continue
-        tname = tex_names[f.material_index % len(tex_names)]
+        mi = f.material_index
+        tname = tex_names[mi % len(tex_names)]
+        em_rgb = emissive_mats.get(mi) if emissive_mats else None
         loops = [f.loops[0], f.loops[1], f.loops[2]] if flip_winding else [f.loops[0], f.loops[2], f.loops[1]]
         pts = []
         n_bl = (-f.normal) if flip_winding else f.normal
@@ -244,7 +347,9 @@ def bmesh_to_cff_tris(
             co = lp.vert.co
             psd = (co.x, co.z, co.y)
             uv = lp[uv_layer].uv
-            if bvh is not None and abs(co.x) <= limit_xy + 1.5 and abs(co.y) <= limit_xy + 1.5:
+            if em_rgb is not None:
+                rgb = em_rgb
+            elif bvh is not None and abs(co.x) <= limit_xy + 1.5 and abs(co.y) <= limit_xy + 1.5:
                 key = (
                     int(round(co.x * 50)), int(round(co.y * 50)), int(round(co.z * 50)),
                     int(round(n_bl.x * 10)), int(round(n_bl.y * 10)), int(round(n_bl.z * 10)),

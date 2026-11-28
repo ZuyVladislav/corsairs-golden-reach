@@ -46,6 +46,7 @@ def _import_and_bake_template(
     target_tris: int = 350,
     normalize_mode: str = "unit_height",   # "unit_height" | "unit_span" | "raw_meters"
     drop_small_islands: int = 0,
+    max_z_clip: float | None = None,
 ) -> list[tuple[str, list]]:
     """Импортирует 3D-ассет в изолированную временную сцену Blender, децимирует с сохранением UV
     и возвращает чистый список треугольников в СК Storm 1.0 (Y=вверх, Y_min=0, центр XZ=(0,0))."""
@@ -107,33 +108,42 @@ def _import_and_bake_template(
         me = eo.to_mesh()
         me.transform(o.matrix_world)
 
-        # Опционально убираем мелкие оторванные островки (например, парящий обрывок фонаря над кормой после децимации)
-        if drop_small_islands > 0 and len(me.polygons) > drop_small_islands * 2:
+        # Опционально убираем оторванные парящие элементы (напр. висящий фонарь над кормой dutch_ship_medium_hull на Z_up > 5.05!)
+        if (max_z_clip is not None or drop_small_islands > 0) and len(me.polygons) > 20:
             import bmesh as _bm_cln
             bm_c = _bm_cln.new()
             bm_c.from_mesh(me)
             bm_c.faces.ensure_lookup_table()
-            visited: set[int] = set()
             to_del = []
-            for f in bm_c.faces:
-                if f.index in visited:
-                    continue
-                comp = []
-                stack = [f]
-                visited.add(f.index)
-                while stack:
-                    cur = stack.pop()
-                    comp.append(cur)
-                    for e in cur.edges:
-                        for nf in e.link_faces:
-                            if nf.index not in visited:
-                                visited.add(nf.index)
-                                stack.append(nf)
-                if len(comp) < drop_small_islands:
-                    to_del.extend(comp)
+            if max_z_clip is not None:
+                for f in bm_c.faces:
+                    if min(v.co.z for v in f.verts) > max_z_clip:
+                        to_del.append(f)
             if to_del and len(to_del) < len(bm_c.faces):
                 _bm_cln.ops.delete(bm_c, geom=to_del, context="FACES")
-                bm_c.to_mesh(me)
+                bm_c.faces.ensure_lookup_table()
+            if drop_small_islands > 0:
+                visited: set[int] = set()
+                to_del2 = []
+                for f in bm_c.faces:
+                    if f.index in visited:
+                        continue
+                    comp = []
+                    stack = [f]
+                    visited.add(f.index)
+                    while stack:
+                        cur = stack.pop()
+                        comp.append(cur)
+                        for e in cur.edges:
+                            for nf in e.link_faces:
+                                if nf.index not in visited:
+                                    visited.add(nf.index)
+                                    stack.append(nf)
+                    if len(comp) < drop_small_islands:
+                        to_del2.extend(comp)
+                if to_del2 and len(to_del2) < len(bm_c.faces):
+                    _bm_cln.ops.delete(bm_c, geom=to_del2, context="FACES")
+            bm_c.to_mesh(me)
             bm_c.free()
 
         uv_layer = me.uv_layers.active.data if me.uv_layers.active else None
@@ -491,7 +501,7 @@ def get_prop_template(prop_key: str) -> list[tuple[str, list]]:
         res = _import_and_bake_template(
             sdir / "dutch_ship_medium" / "dutch_ship_medium_1k.gltf",
             keep_objs={"dutch_ship_medium_hull": "gr_npc_trade_med.tga"},
-            target_tris=1550, normalize_mode="unit_span", drop_small_islands=40,
+            target_tris=1550, normalize_mode="unit_span", drop_small_islands=25, max_z_clip=5.02,
         )
     else:
         res = []
