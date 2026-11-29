@@ -93,6 +93,7 @@ class IslandSpec:
     desc: str
     has_dead_version: bool = False
     is_major_shipyard: bool = False
+    coast_template: str | None = None
 
     @property
     def map_cell(self) -> int:
@@ -168,6 +169,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Spices", "Silk", "Tea"), imports=("Wood", "Wheat", "Rum"),
         desc="Главная торговая цитадель Золотого Синдиката. Здесь возвышается Биржа Компаса, а на рейде стоят лучшие фрегаты.",
         has_dead_version=True, is_major_shipyard=True,
+        coast_template="Highrock",
     ),
     IslandSpec(
         id="Tendales", ru_name="Золотая Гавань", region="Внутреннее Море", nation=0,
@@ -202,6 +204,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="atoll", island_radius=44, seed=205,
         exports=("Rum", "Sugar", "Tobacco"), imports=("Silk", "Ebony", "Spices"),
         desc="Северный торговый узел Синдиката на перекрестке ветров, окруженный коралловым рифом.",
+        coast_template="Highrock",
     ),
     IslandSpec(
         id="GR_Crown", ru_name="Скала Акционеров", region="Внутреннее Море", nation=0,
@@ -317,6 +320,7 @@ ISLANDS: list[IslandSpec] = [
         x=1225, y=875, fort_guns=0, fort_lvl=0, pop=50,
         city_id="Grot", arch_style="ruins", layout_variant=0,
         island_shape="spire", island_radius=38, seed=601,
+        coast_template="Telltak",
         exports=(), imports=(),
         desc="Затерянный каменный грот в самом сердце Золотого Предела. По легендам, здесь скрыт вход в Архив Первооткрывателей.",
     ),
@@ -334,6 +338,7 @@ ISLANDS: list[IslandSpec] = [
         city_id="", arch_style="ruins", layout_variant=0,
         island_shape="spire", island_radius=36, seed=603,
         exports=(), imports=(),
+        coast_template="Inachetla",
         desc="Неприступный скальный шпиль на крайнем севере, ориентир для прорывов сквозь шторм.",
     ),
     IslandSpec(
@@ -341,6 +346,7 @@ ISLANDS: list[IslandSpec] = [
         x=1030, y=1665, fort_guns=0, fort_lvl=0, pop=40,
         city_id="", arch_style="ruins", layout_variant=0,
         island_shape="atoll", island_radius=38, seed=604,
+        coast_template="Aliando",
         exports=(), imports=(),
         desc="Кольцеобразный необитаемый риф на крайнем юге, место тайных встреч контрабандистов.",
     ),

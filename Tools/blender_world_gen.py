@@ -483,6 +483,16 @@ def add_detailed_building(
         add_quad_sd(bm, p_bl, p_br, p_tr, p_tl, mat_banner, [(0, 1), (1, 1), (1, 0), (0, 0)])
         add_quad_sd(bm, p_br, p_bl, p_tl, p_tr, mat_banner, [(0, 1), (1, 1), (1, 0), (0, 0)])
 
+    return dx, dz
+
+
+def service_door_locators(service, door, angle, entry_offset):
+    x, z = door
+    street_x = math.copysign(3.9, x)
+    return [
+        (1, x, 0.0, z, angle, x - entry_offset, 0.0, z - 0.60, 0.80, 0.15, 1.20, service),
+        (4, street_x, 0.0, z, angle, street_x - 0.05, 0.0, z - 0.05, 0.10, 0.10, 0.10, service),
+    ]
 
 def _add_brazier_prop(bm, x: float, y_base: float, z: float, scale: float = 1.0, mat_iron: int = 11, mat_flame: int = 14, mat_gold: int = 9):
     """Кованая железная жаровня на треноге с ребристой чашей и многоязычным пылающим emissive-огнём."""
@@ -1119,10 +1129,10 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
     add_detailed_building(bm,  7.0, -8.2, 4.2, 2.05 if leag_r_low else 2.7, 3.4, roof_h=0.75 if leag_r_low else 1.2, mat_facade=f_alt(2), mat_trim=b_trim, ruined=dead_version)
 
     # Запад: Таверна (северо-запад) + Магазин (юго-запад)
-    add_detailed_building(bm, -7.6, -2.6, 4.0, 2.45, 4.4, roof_h=1.15, mat_facade=f_alt(3), mat_trim=b_trim, with_banner=True, ruined=dead_version)
-    add_detailed_building(bm, -7.6,  3.2, 4.0, 2.65, 4.4, roof_h=1.20, mat_facade=f_alt(4), mat_trim=b_trim, ruined=dead_version)
+    tavern_door = add_detailed_building(bm, -7.6, -2.6, 4.0, 2.45, 4.4, roof_h=1.15, mat_facade=f_alt(3), mat_trim=b_trim, with_banner=True, ruined=dead_version)
+    store_door = add_detailed_building(bm, -7.6,  3.2, 4.0, 2.65, 4.4, roof_h=1.20, mat_facade=f_alt(4), mat_trim=b_trim, ruined=dead_version)
     # Восток: Верфь (северо-восток) + Торговый склад (юго-восток)
-    add_detailed_building(bm,  7.6, -2.6, 4.0, 2.55, 4.4, roof_h=1.15, mat_facade=f_alt(5), mat_trim=b_trim, ruined=dead_version)
+    shipyard_door = add_detailed_building(bm,  7.6, -2.6, 4.0, 2.55, 4.4, roof_h=1.15, mat_facade=f_alt(5), mat_trim=b_trim, ruined=dead_version)
     add_detailed_building(bm,  7.6,  3.2, 4.0, 2.35, 4.4, roof_h=1.10, mat_facade=f_alt(6), mat_trim=b_trim, with_banner=True, ruined=dead_version)
 
     # 5. НАБЕРЕЖНАЯ, МОРСКИЕ ВОРОТА (с уникальной отделкой 4 держав — 0 кирпичного монотонна!), МАЯК, ПУШКИ, ПИРС!
@@ -1468,12 +1478,9 @@ def build_city_3d(game_dir: str, isl: IslandSpec, dead_version: bool = False) ->
         locs = [
             (1,  0.000, 0.000,  9.600, 3.142, -1.35, 0.0,  7.40, 2.70, 0.20, 4.80, "sea"),
             (4,  0.000, 0.000,  5.400, 3.142, -0.05, 0.0,  5.35, 0.10, 0.10, 0.10, "sea"),
-            (1, -4.700, 0.000, -2.600, 1.571, -5.05, 0.0, -3.20, 0.80, 0.15, 1.20, "tavern"),
-            (4, -3.900, 0.000, -2.600, 1.571, -3.95, 0.0, -2.65, 0.10, 0.10, 0.10, "tavern"),
-            (1, -4.700, 0.000,  3.200, 1.571, -5.05, 0.0,  2.60, 0.80, 0.15, 1.20, "store"),
-            (4, -3.900, 0.000,  3.200, 1.571, -3.95, 0.0,  3.15, 0.10, 0.10, 0.10, "store"),
-            (1,  4.700, 0.000, -2.600, 4.712,  4.25, 0.0, -3.20, 0.80, 0.15, 1.20, "shipyard"),
-            (4,  3.900, 0.000, -2.600, 4.712,  3.85, 0.0, -2.65, 0.10, 0.10, 0.10, "shipyard"),
+            *service_door_locators("tavern", tavern_door, 1.571, 0.35),
+            *service_door_locators("store", store_door, 1.571, 0.35),
+            *service_door_locators("shipyard", shipyard_door, 4.712, 0.45),
             (1,  0.000, 0.000, -4.800, 0.000, -0.75, 0.0, -5.15, 1.50, 0.15, 0.80, "townhall"),
             (4,  0.000, 0.000, -3.950, 0.000, -0.05, 0.0, -4.00, 0.10, 0.10, 0.10, "townhall"),
         ]
@@ -2404,7 +2411,7 @@ def main():
     city_cnt = dead_cnt = isl_cnt = 0
     if not only_interiors:
         for isl in ISLANDS:
-            if not skip_islands:
+            if not skip_islands and not isl.coast_template:
                 build_island_sea_3d(target_game, isl)
                 isl_cnt += 1
             if isl.city_id and isl.city_id != "Grot":

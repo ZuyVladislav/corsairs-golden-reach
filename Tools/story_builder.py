@@ -32,6 +32,8 @@ from story_sdk import (
     cond_kill,
 )
 
+CORVETTE_REWARD_NAME = "Стрела Предела"
+
 
 # Стоковые квестовые NPC оригинала, которых убираем в void (0 следов старого сюжета 2000 года!)
 RETIRED_STOCK_NPCS = [
@@ -573,11 +575,11 @@ def _setup_items_and_stock_cast(c: GoldenReachStoryBuilder) -> dict:
     officers = [
         ("GR_Off_Arthur", "Артур Стерлинг", r"CHARACTERS\Soldier_Eng1.cff", "Highrock",   "tavern", "england", 0, (6, 4, 5, 5, 6, 4, 5, 5, 5),
          "Штурман Артур Стерлинг, бывший навигатор Золотого Синдиката. Знаю течения Внутреннего Моря как свои пять пальцев. Возьмете на борт за 400 золотых?", 400),
-        ("GR_Off_Claire", "Клер де Монфор", r"CHARACTERS\Devka3.cff",       "Belflor",    "tavern", "france",  1, (4, 7, 5, 6, 4, 5, 4, 5, 5),
+        ("GR_Off_Claire", "Клер де Монфор", r"CHARACTERS\Devka3.cff",       "Belflor",    "tavern", "france",  3, (4, 7, 5, 6, 4, 5, 4, 5, 5),
          "Канонир Клер де Монфор из артиллерийской школы Фарос-Норда. С трех кабельтовых собью грот-мачту в шторм. Наймете за 500 золотых?", 500),
-        ("GR_Off_Diego",  "Диего де Сото",  r"CHARACTERS\Soldier_Spa1.cff", "avilia",     "tavern", "spain",   2, (4, 5, 7, 5, 4, 5, 7, 4, 5),
+        ("GR_Off_Diego",  "Диего де Сото",  r"CHARACTERS\Soldier_Spa1.cff", "avilia",     "tavern", "spain",   1, (4, 5, 7, 5, 4, 5, 7, 4, 5),
          "Абордажный мастер Диего де Сото, ветеран Железной Армады. Если дойдет до клинков на палубе -- я иду первым. 600 золотых и я ваш офицер.", 600),
-        ("GR_Off_Raven",  "Рейвен Блэквуд", r"CHARACTERS\Pirat3.cff",       "Gray Sails", "tavern", "pirate",  3, (6, 5, 5, 6, 6, 6, 5, 6, 5),
+        ("GR_Off_Raven",  "Рейвен Блэквуд", r"CHARACTERS\Pirat3.cff",       "Gray Sails", "tavern", "pirate",  5, (6, 5, 5, 6, 6, 6, 5, 6, 5),
          "Рейвен Блэквуд, лоцман и мастер починки Братства Туманов. С моими руками ваш корабль переживет любой шквал. 500 золотых и по рукам.", 500),
     ]
     for oid, onm, omdl, oisl, oloc, ops, orole, osk, ogreet, ocost in officers:
@@ -603,7 +605,9 @@ def _setup_items_and_stock_cast(c: GoldenReachStoryBuilder) -> dict:
         d[f"off_{oid}"] = ob
 
     # 8. Особые наградные флагманы I-III класса для игрока!
-    c.add_ship("GR_Ship_Corvette", "Стрела Предела",   "corvette",   hull=6500,  crew=280)
+    corvette_id = c.add_ship("GR_Ship_Corvette", CORVETTE_REWARD_NAME, "corvette", hull=6500, crew=280)
+    # Движок подставляет имя файла в уведомление о вручении корабля.
+    c.files[Path("SHIPS") / f"{CORVETTE_REWARD_NAME}.shp"] = c.files[Path("SHIPS") / f"{corvette_id}.shp"]
     c.add_ship("GR_Ship_Synd",     "Золотой Соверен",  "gr_clipper",  hull=7400,  crew=290)
     c.add_ship("GR_Ship_Leag",     "Свет Фароса",      "gr_frigate",  hull=9600,  crew=360)
     c.add_ship("GR_Ship_Arma",     "Вулкан Армады",    "gr_ironclad", hull=16800, crew=480)
@@ -748,10 +752,13 @@ def _build_main_campaign(c: GoldenReachStoryBuilder, d: dict) -> None:
     # Привязываем экшены концовок (каждая закрывает остальные 4 концовки, выдаёт флагман, флаг, опыт и 50000!)
     for idx, (eid, etitle, edlg, e_ps, e_ship, _, _, erec) in enumerate(endings):
         rec_e = c.record(f"{eid}_Rec", etitle, erec)
+        ship_name = c.ships[e_ship]["name"]
+        # The reward notification uses the ship filename as its label.
+        c.files[Path("SHIPS") / f"{ship_name}.shp"] = c.files[Path("SHIPS") / f"{e_ship}.shp"]
         cmds = [c.dlink_set(lk, 0) for lk in ending_links]
         cmds += [
             f'SET_FOR Person "Nicolas Sharp" Playside "{e_ps}"',
-            f'SET_FOR Person "Nicolas Sharp" Ship "{e_ship}"',
+            f'SET_FOR Person "Nicolas Sharp" Ship "{ship_name}"',
             'ADD Item "money" "50000"',
             'ADD Expirience "5000"',
             'ADD Reputation "10"',
@@ -761,7 +768,7 @@ def _build_main_campaign(c: GoldenReachStoryBuilder, d: dict) -> None:
             cmds.append('ADD Item "Malcolm Sharp\'s Flag" "1"')
         c.action(f"{eid}_Finale", *cmds)
 
-    # --- GR_M25: Совет Судьбы (открывается после Грота GR_M24) ---
+    # --- GR_M25: Совет Судьбы (открывается после получения Кодекса) ---
     lk_m25 = d["caleb"].add_topic(
         "GR_M25_choice",
         "Калеб, Кодекс Первооткрывателей у нас. Пора решить судьбу Золотого Предела.",
@@ -770,16 +777,9 @@ def _build_main_campaign(c: GoldenReachStoryBuilder, d: dict) -> None:
         [("Я услышал тебя. Сейчас сделаю свой выбор!", "exit", "GR_M25_Unlock")],
         initial=False,
     )
-    c.action(
-        "GR_M25_Unlock",
-        c.dlink_set(lk_m25, 0),
-        *[c.dlink_set(lk, 1) for lk in ending_links],
-        c.record("GR_M25_Rec", "Выбор судьбы Золотого Предела",
-                 "Вы можете передать Кодекс Первооткрывателей любому из четырех правителей или поднять Пятый Флаг вместе с Калебом Вардом в Порт-Аурелии."),
-    )
     c.register_tag("GR_M25", kind="main_story", title="Совет Судьбы")
 
-    # --- GR_M24: Хранитель Грота Первооткрывателей (внутри нового 3D-храма Grot.cff на Telltak + резервный диалог у Калеба) ---
+    # --- GR_M24: Кодекс можно получить у Ориона в Гроте или у Калеба в Порт-Аурелии ---
     lk_m24_orion = d["orion"].add_topic(
         "GR_M24_archive",
         "Магистр Орион, я разбил мановар Виктора Кранца и принес Звездную Астролябию!",
@@ -788,16 +788,33 @@ def _build_main_campaign(c: GoldenReachStoryBuilder, d: dict) -> None:
         [("Принимаю Кодекс Первооткрывателей!", "exit", "GR_M24_Take")],
         initial=False,
     )
+    lk_m24_caleb = d["caleb"].add_topic(
+        "GR_M24_archive_caleb",
+        "Калеб, как получить Кодекс после победы над Кранцем?",
+        "Орион прислал с гонцом запечатанный Кодекс Первооткрывателей. Вот он, Николас. Теперь можно созвать Совет Судьбы.",
+        [("Принимаю Кодекс Первооткрывателей!", "exit", "GR_M24_Take")],
+        initial=False,
+    )
     c.action(
         "GR_M24_Take",
         c.dlink_set(lk_m24_orion, 0),
+        c.dlink_set(lk_m24_caleb, 0),
         'ADD Item "Malcolm Sharp\'s Diary" "1"',
         'ADD Expirience "2000"',
         c.dlink_set(lk_m25, 1),
         c.record("GR_M24_Rec", "Архив Первооткрывателей открыт",
-                 "В подземном храме Грота Первооткрывателей Магистр Орион вручил вам Кодекс Первооткрывателей. Вернитесь к Калебу Варду в Порт-Аурелию!"),
+                 "У вас Кодекс Первооткрывателей. Поговорите с Калебом Вардом в Порт-Аурелии о Совете Судьбы."),
     )
     c.register_tag("GR_M24", kind="main_story", title="Хранитель Грота Первооткрывателей")
+    c.action(
+        "GR_M25_Unlock",
+        c.dlink_set(lk_m25, 0),
+        c.dlink_set(lk_m24_orion, 0),
+        c.dlink_set(lk_m24_caleb, 0),
+        *[c.dlink_set(lk, 1) for lk in ending_links],
+        c.record("GR_M25_Rec", "Выбор судьбы Золотого Предела",
+                 "Вы можете передать Кодекс Первооткрывателей любому из четырех правителей или поднять Пятый Флаг вместе с Калебом Вардом в Порт-Аурелии."),
+    )
 
     # --- GR_M23: Финальная морская битва — Флагман Тьмы (Мановар «Властелин Разлома» у Telltak!) ---
     lk_m23_start, _ = add_battle_mission(
@@ -811,13 +828,13 @@ def _build_main_campaign(c: GoldenReachStoryBuilder, d: dict) -> None:
         start_reply="Сам ренегат Виктор Кранц на чудовищном мановаре 'Властелин Разлома' уже блокирует бухту Грота Первооткрывателей! "
                     "Сотри его в пыль, Николас -- и высаживайся прямо в Грот к Магистру Ориону!",
         finish_prompt="Адмирал Кранц и его мановар пошли на дно у Грота Первооткрывателей!",
-        finish_reply="Невероятная победа! Грот Первооткрывателей свободен -- сойди на берег к Магистру Ориону за Кодексом, "
-                     "или, если ты уже осмотрел руины, мы можем сразу созвать Совет Судьбы!",
+        finish_reply="Невероятная победа! Грот Первооткрывателей свободен. Кодекс можно забрать у Магистра Ориона в Гроте или у меня в Порт-Аурелии. "
+                     "После этого созовем Совет Судьбы.",
         gold=12000, xp=2500, rep=5,
         start_record_body="Решающий бой у Грота Первооткрывателей (центр карты): уничтожьте мановар 'Властелин Разлома' адмирала Виктора Кранца и его эскорт.",
-        done_record_body="Мановар Кранца потоплен! Высадитесь в Гроте Первооткрывателей (Telltak) к Магистру Ориону или перейдите к Совету Судьбы.",
+        done_record_body="Мановар Кранца потоплен! Получите Кодекс Первооткрывателей у Магистра Ориона в Гроте или у Калеба Варда в Порт-Аурелии.",
         extra_start_cmds=['OPEN Location "Telltak.ship"'],
-        unlock_dlinks_on_done=[lk_m24_orion, lk_m25],
+        unlock_dlinks_on_done=[lk_m24_orion, lk_m24_caleb],
     )
 
     # --- GR_M22: Прорыв к Сердцу Предела (открывает Telltak!) ---
@@ -964,7 +981,7 @@ def _build_main_campaign(c: GoldenReachStoryBuilder, d: dict) -> None:
     c.action(
         "GR_Take_Corvette",
         c.dlink_set(lk_corvette, 0),
-        'SET_FOR Person "Nicolas Sharp" Ship "GR_Ship_Corvette"',
+        f'SET_FOR Person "Nicolas Sharp" Ship "{CORVETTE_REWARD_NAME}"',
         c.record("GR_Corvette_Rec", "Новый корабль: 'Стрела Предела'", "Вы приняли в командование быстроходный корвет III класса 'Стрела Предела'."),
     )
 
@@ -1218,37 +1235,31 @@ def _build_main_campaign(c: GoldenReachStoryBuilder, d: dict) -> None:
         "Картограф Калеб Вард на площади знает тайну вашей Астролябии Разлома и готов дать первое боевое поручение. "
         "В таверне 'Золотой Компас' можно нанять штурмана Артура Стерлинга.",
     )
-    c.action(
-        "GR_M01_FromTav",
-        c.dlink_set(lk_m01_tav, 0),
-        c.dlink_set(lk_m02, 1),
-        'ADD Item "money" "500"',
-        'ADD Expirience "150"',
-        rec_m01,
-    )
-    c.action(
-        "GR_M01_FromCal",
-        c.dlink_set(lk_m01_cal, 0),
-        c.dlink_set(lk_m01_tav, 0),
-        c.dlink_set(lk_m02, 1),
-        'ADD Item "money" "500"',
-        'ADD Expirience "150"',
-        rec_m01,
-    )
+    # Любой из двух собеседников завершает вводное задание один раз.
+    for action_name in ("GR_M01_FromTav", "GR_M01_FromCal"):
+        c.action(
+            action_name,
+            c.dlink_set(lk_m01_cal, 0),
+            c.dlink_set(lk_m01_tav, 0),
+            c.dlink_set(lk_m02, 1),
+            'ADD Item "money" "500"',
+            'ADD Expirience "150"',
+            rec_m01,
+        )
     c.register_tag("GR_M01", kind="main_story", title="Берег Порт-Аурелии")
 
-    # Удобный быстрый выход на корабль (в море -> к глобальной карте по клавише M / F2!) у Калеба и Олдрика!
+    # Быстрый выход к текущему кораблю у Калеба и Олдрика.
     c.action("GR_QuickSail_PortAurelia", 'SET_FOR Person "Nicolas Sharp" Location "Highrock.ship"')
     d["caleb"].add_topic(
         "quick_sail_cal",
-        "[В море] Проводите меня к кораблю 'Златокрыл' (выход в море и к карте мира).",
-        "Ваш шлюп готов к отплытию на рейде Порт-Аурелии! Как окажетесь в море, нажмите Enter (выберите иконку компаса/карты и еще раз Enter) -- и сразу откроется Глобальная Карта всех 26 островов!",
+        "Проводите меня к кораблю. Хочу выйти в море.",
+        "Ваш корабль готов к отплытию на рейде Порт-Аурелии! В море нажмите Enter, выберите значок карты и нажмите Enter еще раз.",
         [("Отправляемся в море!", "exit", "GR_QuickSail_PortAurelia"), ("Еще пройдусь по городу.", "exit", None)],
         initial=True,
     )
     d["tav_Jeremy Windem"].add_topic(
         "quick_sail_tav",
-        "[В море] Пора на борт 'Златокрыла' -- выйду в море и открою карту мира.",
+        "Пора на борт. Выходим в море.",
         "Попутного ветра, капитан! В море жми Enter (иконка карты) и еще раз Enter -- сразу попадешь на Глобальную Карту Золотого Предела!",
         [("Поднять паруса! (Выйти в море)", "exit", "GR_QuickSail_PortAurelia"), ("Останусь пока в таверне.", "exit", None)],
         initial=True,
@@ -1261,7 +1272,8 @@ def _build_main_campaign(c: GoldenReachStoryBuilder, d: dict) -> None:
         "После шторма в Западном Разломе ваш шлюп 'Златокрыл' прибило к Порт-Аурелии -- столице Золотого Синдиката. "
         "Поговорите с картографом Калебом Вардом на площади или с Олдриком Крейном в таверне 'Золотой Компас'!\n"
         "ПОДСКАЗКА: WASD -- шаг и паруса, Shift -- бег, E или Пробел -- разговор / двери / пирс за южной аркой. "
-        "КАК ОТКРЫТЬ КАРТУ: выйдите в море (через южные ворота или диалог с Калебом/Олдриком), затем в море нажмите Enter (меню действий) -> иконка Карты -> Enter! F1 -- Судовой журнал.",
+        "КАК ОТКРЫТЬ КАРТУ: выйдите в море (через южные ворота или диалог с Калебом/Олдриком), затем в море нажмите Enter (меню действий) -> иконка Карты -> Enter! "
+        "СУДОВОЙ ЖУРНАЛ: нажмите F1 и выберите вкладку 'Журнал'.",
     )
     c.boot_commands.append(rec_intro)
 

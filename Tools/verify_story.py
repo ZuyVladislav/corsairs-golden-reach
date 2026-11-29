@@ -176,7 +176,18 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
     res_dir = target_game / "RESOURCE"
     missing_3d = []
     active_npc_checked = 0
-    if res_dir.is_dir():
+    if not res_dir.is_dir():
+        errors.append(f"Отсутствует папка ресурсов {res_dir}")
+    else:
+        for rel, expected in c.files.items():
+            if rel.suffix.lower() not in {".a", ".ql", ".d", ".rcd"}:
+                continue
+            file_path = res_dir / rel
+            if not file_path.is_file():
+                errors.append(f"Отсутствует сюжетный ресурс {rel}")
+            elif file_path.read_bytes() != expected:
+                errors.append(f"Сюжетный ресурс отличается от сценария {rel}")
+
         for isl in ISLANDS:
             if not (res_dir / "MODELS" / f"{isl.id}.cff").is_file():
                 missing_3d.append(f"MODELS/{isl.id}.cff")
@@ -310,8 +321,8 @@ def verify_story(base_game: Path, target_game: Path) -> dict:
 
 
 if __name__ == "__main__":
-    base = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(r"C:\Users\vlado\Desktop\Корсары\Game")
-    target = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game")
+    base = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT_DIR.parent / "Game"
+    target = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT_DIR / "Game"
     rep = verify_story(base, target)
     print(
         f"[VERIFY] OK={rep['ok']} main={rep['main_quests']} side={rep['side_quests']} endings={rep['endings']} "

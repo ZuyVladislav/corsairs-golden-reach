@@ -56,6 +56,7 @@ exit /b 1
 echo Обновляю файлы в "%TARGET%" ...
 xcopy "%~dp0patch_files\*" "%TARGET%\" /E /Y /I /Q
 if exist "%~dp0Настройки_Разрешения.bat" copy /Y "%~dp0Настройки_Разрешения.bat" "%TARGET%\..\Настройки_Разрешения.bat" >nul 2>&1
+if exist "%~dp0GraphicsSettings.ps1" copy /Y "%~dp0GraphicsSettings.ps1" "%TARGET%\..\GraphicsSettings.ps1" >nul 2>&1
 echo.
 echo [ГОТОВО] Обновление успешно установлено! Можно запускать игру.
 pause
@@ -116,6 +117,7 @@ def main() -> int:
             bat_res = ROOT_DIR / "Настройки_Разрешения.bat"
             if bat_res.is_file():
                 zf.write(bat_res, "Настройки_Разрешения.bat")
+                zf.write(ROOT_DIR / "GraphicsSettings.ps1", "GraphicsSettings.ps1")
             for rel in changed:
                 zf.write(args.game / rel, f"patch_files/{rel}")
         mb = args.out.stat().st_size / (1024 * 1024)

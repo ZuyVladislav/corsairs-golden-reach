@@ -391,6 +391,7 @@ def build_stage(staging_dir: Path) -> Path:
     print("[5/5] Записываем автономный лаунчер, настройки разрешения и КАК_ИГРАТЬ.txt...", flush=True)
     (build_root / "Играть_Золотой_Предел.bat").write_text(PORTABLE_LAUNCHER_BAT.replace("\n", "\r\n"), encoding="utf-8")
     shutil.copy2(ROOT / "Настройки_Разрешения.bat", build_root / "Настройки_Разрешения.bat")
+    shutil.copy2(ROOT / "GraphicsSettings.ps1", build_root / "GraphicsSettings.ps1")
     (build_root / "КАК_ИГРАТЬ.txt").write_text(README_TXT.replace("\n", "\r\n"), encoding="utf-8-sig")
 
     total_bytes = sum(p.stat().st_size for p in build_root.rglob("*") if p.is_file())

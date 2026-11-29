@@ -441,10 +441,10 @@ def _upgrade_ribbons_and_buttons(base_game: Path, target_game: Path) -> int:
         dst.write_bytes(encode_tga_16(out, opaque_bit=0))
         cnt += 1
 
-    # 2. Кнопки (9-slice укрупнение под 1600x900 без размытия углов/багета)
+    # 2. Кнопки (9-slice укрупнение под 1600x900 и 800x600 без наложения кнопок и наезда на рамки)
     btn_specs = [
-        ("RESOURCE/IMAGES/BUTTONS", "bsmall",        112, 30,  9,  9, 5, 5),
-        ("RESOURCE/IMAGES/STATUS",  "bsmall",        104, 28,  9,  9, 5, 5),
+        ("RESOURCE/IMAGES/BUTTONS", "bsmall",         88, 26,  8,  8, 4, 4),
+        ("RESOURCE/IMAGES/STATUS",  "bsmall",         88, 26,  8,  8, 4, 4),
         ("RESOURCE/IMAGES/BUTTONS", "button",        156, 46, 22, 22, 9, 9),
         ("RESOURCE/IMAGES/BUTTONS", "button-status", 148, 44, 20, 20, 9, 9),
         ("RESOURCE/IMAGES/MAP",     "button",        156, 46, 22, 22, 9, 9),

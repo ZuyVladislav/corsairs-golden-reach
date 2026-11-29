@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def patch_controls_wasd(target_game: Path) -> None:
-    """Прописывает WASD + Стрелки для ВСЕХ режимов (суша, море, абордаж), E/Space=действие, M/F2=Карта в море."""
+    """Прописывает WASD и стрелки, E/Space для действий на суше и Enter для команд на море."""
     ctrl_path = target_game / "RESOURCE" / "INI" / "controls.ini"
     if not ctrl_path.is_file():
         return
@@ -17,13 +17,13 @@ def patch_controls_wasd(target_game: Path) -> None:
 
     # Формат: control#=mode,defaultkey1,defaultkey2,currentkey1,currentkey2
     overrides = {
-        # Море (mode 0): A/Left, D/Right, W/Up, S/Down, M/F2 = Карта/Быстрое действие, Enter/E = Выбрать иконку, F1/J = Журнал
+        # Море (mode 0): Enter/E выбирает команду, F2 выполняет доступное действие, F1/J открывает журнал.
         "control0":  "0,65,37,65,37",     # A / Left — руль влево
         "control1":  "0,68,39,68,39",     # D / Right — руль вправо
         "control2":  "0,87,38,87,38",     # W / Up — поднять паруса
         "control3":  "0,83,40,83,40",     # S / Down — убрать паруса
         "control13": "0,13,69,13,69",     # Enter / E — выполнить иконку (Карта / Порт)
-        "control14": "0,77,113,77,113",   # M / F2 — быстрое действие (мгновенно Карта в море / Швартовка!)
+        "control14": "0,77,113,77,113",   # Быстрое действие на море
         "control20": "0,112,74,112,74",   # F1 / J — Экран статуса и Судовой журнал
         # Суша / Город / Интерьеры (mode 1): ПОЛНЫЙ WASD + Стрелки + E/Space действие + Q/V вид от 1-го лица!
         "control24": "1,87,38,87,38",     # W / Up — идти вперед
@@ -161,9 +161,9 @@ def patch_runtime_and_ui_scale(target_game: Path, *, windowed: bool = False) -> 
     iface = target_game / "RESOURCE" / "TEXTS" / "RUSSIAN" / "INI" / "interface.ini"
     if iface.is_file():
         txt = iface.read_bytes().decode("cp1251", "replace")
-        txt = re.sub(r"(?m)^ControlExecuteFastAction\s*=.*$", "ControlExecuteFastAction= Карта мира / Порт (M или F2)", txt)
+        txt = re.sub(r"(?m)^(ControlExecuteFastAction[ \t]*=[ \t]*)[^\r\n]*", r"\g<1>Быстрое действие на море", txt)
         txt = re.sub(r"(?m)^ControlStatusScreen\s*=.*$", "ControlStatusScreen\t= Журнал и Статус (F1)", txt)
-        txt = re.sub(r"(?m)^sea_map\s*=.*$", "sea_map\t\t\t= Карта мира [M / F2]", txt)
+        txt = re.sub(r"(?m)^sea_map\s*=.*$", "sea_map\t\t\t= Карта мира [Enter]", txt)
         txt = re.sub(r"(?m)^TradeTitle\s*=.*$", "TradeTitle\t\t= Магазин: %s", txt)
         txt = re.sub(r"(?m)^ShipYardTitle\s*=.*$", "ShipYardTitle\t\t= Верфь: %s", txt)
         txt = re.sub(r"(?m)^lbChestExit\s*=.*$", "lbChestExit\t\t= Выход", txt)
@@ -190,8 +190,8 @@ def _set_rgbn(ln: str, new_rgbn: str) -> str:
 
 
 def _set_btn_small_colors(ln: str) -> str:
-    """Высококонтрастные тёмно-чернильные цвета для светло-золотых малых кнопок bsmall."""
-    colors = 'rgbn:"44,18,4",rgba:"255,235,150",rgbd:"255,247,120",rgbi:"72,42,18"'
+    """Высококонтрастные тёмные цвета для светло-золотых малых кнопок bsmall (без жёлтого по жёлтому)."""
+    colors = 'rgbn:"32,12,4",rgba:"138,14,10",rgbd:"175,20,12",rgbi:"88,60,26"'
     if re.search(r'rgbn\s*:', ln, flags=re.I):
         ln = re.sub(r'rgbn\s*:\s*"[^"]*"\s*,\s*rgba\s*:\s*"[^"]*"\s*,\s*rgbd\s*:\s*"[^"]*"\s*,\s*rgbi\s*:\s*"[^"]*"', colors, ln, flags=re.I)
         return ln
@@ -260,31 +260,32 @@ def patch_ui_tables_and_readability(target_game: Path) -> None:
             elif sec == "[trade]":
                 if key in ("title12", "title13"):
                     ln = _set_font(ln, "logbook,12")
-                    ln = _set_rgb(ln, "44,20,10")
+                    ln = _set_rgb(ln, "36,14,4")
                 elif key == "rgb_small":
-                    ln = 'rgb_small\t= rgbn:"44,18,4",rgba:"255,235,150",rgbd:"255,247,120",rgbi:"72,42,18"'
+                    ln = 'rgb_small\t= rgbn:"32,12,4",rgba:"138,14,10",rgbd:"175,20,12",rgbi:"88,60,26"'
                 elif key == "lb_exit":
                     ln = _set_font(ln, "logbook,14")
                     ln = _set_rgbn(ln, "238,206,138")
                 elif key in ("lb_sell", "lb_buy", "lb_all", "lb_scancel", "lb_bcancel"):
                     ln = _set_font(ln, "desc,11")
+                    ln = re.sub(r"xo:\d+", "xo:694", ln)
                 elif key in ("editshiptovars", "editshoptovars"):
                     ln = _set_font(ln, "desc,15")
-                    ln = _set_rgb(ln, "44,20,10")
-                    ln = re.sub(r'rgb1\s*:\s*"[^"]*"', 'rgb1:"96,74,54"', ln)
+                    ln = _set_rgb(ln, "48,24,12")
+                    ln = re.sub(r'rgb1\s*:\s*"[^"]*"', 'rgb1:"68,42,24"', ln)
                 elif key == "editshipname":
-                    ln = re.sub(r"dx:\d+", "dx:118", ln)
+                    ln = re.sub(r"dx:\d+", "dx:175", ln)
                     ln = re.sub(r"x[lo]:\d+", "xo:215", ln)
                     ln = _set_font(ln, "logbook,12")
-                    ln = _set_rgb(ln, "44,20,10")
+                    ln = _set_rgb(ln, "36,14,4")
                 elif key == "editshopname":
-                    ln = re.sub(r"dx:\d+", "dx:118", ln)
+                    ln = re.sub(r"dx:\d+", "dx:140", ln)
                     ln = _set_font(ln, "logbook,12")
-                    ln = _set_rgb(ln, "44,20,10")
+                    ln = _set_rgb(ln, "36,14,4")
                 elif key in trade_calc_labels:
                     ln = _set_rgb(ln, "56,22,8")
                 elif key in trade_calc_nums:
-                    ln = _set_rgb(ln, "44,20,10")
+                    ln = _set_rgb(ln, "36,14,4")
             elif sec == "[shipyard]":
                 if key == "title1":
                     ln = re.sub(r'file\s*:\s*"[^"]*"', r'file:"..\\frames\\m_titles_ship.tga"', ln, flags=re.I)
@@ -297,7 +298,7 @@ def patch_ui_tables_and_readability(target_game: Path) -> None:
                     ln = _set_font(ln, "logbook,13")
                     ln = _set_rgb(ln, "44,20,10")
                 elif key == "editshipname":
-                    ln = re.sub(r"dx:\d+", "dx:120", ln)
+                    ln = re.sub(r"dx:\d+", "dx:175", ln)
                     ln = _set_font(ln, "logbook,13")
                 elif key == "lb_exit":
                     ln = _set_font(ln, "logbook,14")
@@ -404,7 +405,7 @@ def patch_ui_tables_and_readability(target_game: Path) -> None:
                     ln = _set_font(ln, "logbook,13")
                     ln = _set_rgb(ln, "44,20,10")
                 elif key == "editshipname":
-                    ln = re.sub(r"dx:\d+", "dx:110", ln)
+                    ln = re.sub(r"dx:\d+", "dx:165", ln)
                     ln = re.sub(r"dy:\d+", "dy:26", ln)
                     ln = _set_font(ln, "logbook,12")
             elif sec == "[schest]":
@@ -533,8 +534,84 @@ def patch_ui_tables_and_readability(target_game: Path) -> None:
                 elif key in ("lb_exit", "lb_menu"):
                     ln = _set_font(ln, "logbook,14")
                     ln = _set_rgbn(ln, "238,206,138")
+                elif key in ("lb_ok", "lb_yes", "lb_no", "lb_yes1", "lb_no1",
+                             "lb_continue", "lb_sail2island"):
+                    # A standard button provides the hit area and text bounds.
+                    if not re.search(r'(?<!\w)file\s*:', ln, flags=re.I):
+                        ln = re.sub(r'(txt\s*:\s*"[^"]*")', r'\1,file:"button"', ln, count=1, flags=re.I)
+                    ln = re.sub(r'(?<!\w)font\s*:\s*"[^"]*"', 'font:"logbook,14"', ln, count=1, flags=re.I)
+                    ln = _set_rgbn(ln, "238,206,138")
             out.append(ln)
         map_p.write_bytes(("\r\n".join(out) + "\r\n").encode("cp1251", "replace"))
+
+
+def patch_ui_dll_fonts_crisp(target_game: Path) -> None:
+    """Устраняет 26-летний баг «погрызенных/исчезающих» цифр в таблице Магазина (TOWN.dll):
+    В функциях отрисовки (0x1000be5c) и обновления (0x1000c085) числовых столбцов Магазина
+    включался режим bUseBg=1 со светлым фоном RGB(160,129,95), из-за чего при 2x2-даунсэмплинге
+    тёмные чернильные цифры смешивались с цветом пергамента и растворялись (особенно в 800x600),
+    а при bUseBg=0 краевые пиксели после деления на 4 падали в прозрачный color-key 0x0000.
+    Замена bg-цвета в этих двух точках на тёмно-чернильный RGB(64,32,16) (при bUseBg=1) сохраняет
+    100% прозрачность пустых блоков 2x2 и делает каждый штрих цифр монолитно-чётким в 800x600 и 1600x900.
+    ENGINE.exe не затрагивается."""
+    mod_dir = target_game / "MODULES"
+
+    # Возвращаем штатный DRAFT_QUALITY (0x01) во всех UI DLL (без NONANTIALIASED, который съедает 1px в 800x600)
+    orig_q_sig = bytes.fromhex("6a 02 81 e1 cb 00 00 00 6a 01 6a 00 41 6a 02 51")
+    noaa_q_sig = bytes.fromhex("6a 02 81 e1 cb 00 00 00 6a 03 6a 00 41 6a 02 51")
+    for dll_name in ("TOWN.dll", "STATUS.dll", "RANSACK.dll"):
+        p = mod_dir / dll_name
+        if p.is_file():
+            d = p.read_bytes()
+            if noaa_q_sig in d:
+                p.write_bytes(d.replace(noaa_q_sig, orig_q_sig))
+
+    town_dll = mod_dir / "TOWN.dll"
+    if not town_dll.is_file():
+        return
+    data = town_dll.read_bytes()
+    patches = [
+        (
+            # Первичная отрисовка таблицы цифр Магазина (0x1000be5c): bUseBg=1, bg=RGB(64,32,16)
+            [
+                bytes.fromhex("c7 41 30 01 00 00 00 6a 01 c7 41 24 a0 00 00 00 55 c7 41 28 81 00 00 00 53 c7 41 2c 5f 00 00 00"),
+                bytes.fromhex("c7 41 30 00 00 00 00 6a 01 c7 41 24 a0 00 00 00 55 c7 41 28 81 00 00 00 53 c7 41 2c 5f 00 00 00"),
+            ],
+            bytes.fromhex("c7 41 30 01 00 00 00 6a 01 c7 41 24 40 00 00 00 55 c7 41 28 20 00 00 00 53 c7 41 2c 10 00 00 00"),
+        ),
+        (
+            # Обновление строки цифр после сделки (0x1000c085): bUseBg=1, bg=RGB(64,32,16)
+            [
+                bytes.fromhex("c7 41 30 01 00 00 00 c7 41 24 a0 00 00 00 c7 41 28 81 00 00 00 c7 41 2c 5f 00 00 00"),
+                bytes.fromhex("c7 41 30 00 00 00 00 c7 41 24 a0 00 00 00 c7 41 28 81 00 00 00 c7 41 2c 5f 00 00 00"),
+            ],
+            bytes.fromhex("c7 41 30 01 00 00 00 c7 41 24 40 00 00 00 c7 41 28 20 00 00 00 c7 41 2c 10 00 00 00"),
+        ),
+    ]
+    changed = False
+    for old_variants, new_b in patches:
+        if new_b in data:
+            continue
+        for old_b in old_variants:
+            if data.count(old_b) == 1:
+                data = data.replace(old_b, new_b, 1)
+                changed = True
+                break
+    if changed:
+        town_dll.write_bytes(data)
+
+
+def patch_goods_typos(target_game: Path) -> None:
+    """Устраняет опечатки пунктуации оригинала 2000 года («потому, что» -> «потому что»)."""
+    goods_root = target_game / "RESOURCE" / "TEXTS" / "RUSSIAN" / "GOODS"
+    for rel in ("GOODS/rum.txt", "SHIPS/barque.txt", "SHIPS/fgaleon.txt"):
+        p = goods_root / rel
+        if not p.is_file():
+            continue
+        txt = p.read_bytes().decode("cp1251", "replace")
+        fixed = txt.replace("потому, что", "потому что").replace("Потому, что", "Потому что")
+        if fixed != txt:
+            p.write_bytes(fixed.encode("cp1251", "replace"))
 
 
 def apply_all(target_game: str | Path, *, windowed: bool = False) -> None:
@@ -542,7 +619,9 @@ def apply_all(target_game: str | Path, *, windowed: bool = False) -> None:
     patch_controls_wasd(tg)
     patch_runtime_and_ui_scale(tg, windowed=windowed)
     patch_ui_tables_and_readability(tg)
-    print(f"[CONTROLS-UI] Applied WASD + M(Map) + 1600x900 16:9 HD+ UI + readable tables + FullHD/2K 8xMSAA Phong dgVoodoo in {tg}")
+    patch_ui_dll_fonts_crisp(tg)
+    patch_goods_typos(tg)
+    print(f"[CONTROLS-UI] Applied WASD + Enter (map) + 1600x900 16:9 HD+ UI + crisp DLL tables + FullHD/2K 8xMSAA Phong dgVoodoo in {tg}")
 
 
 if __name__ == "__main__":

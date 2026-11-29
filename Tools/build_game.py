@@ -78,7 +78,9 @@ def main() -> int:
     _run_step("1/20 Генерация 67 1024px 3D-текстур 4 держав (.tf)", [py, str(SCRIPT_DIR / "tex_procedural.py"), str(target)])
 
     # 2. Карта 1200x900 (оригинальный стабильный MAP.dll + 26 новых островов + DESC фортов)
-    _run_step("2/20 Карта 1200x900, MAP.dll и 26 островов", [py, str(SCRIPT_DIR / "map_engine.py"), str(target), "--1200"])
+    _run_step("2/20 Карта 1200x900, MAP.dll и 26 островов", [
+        py, str(SCRIPT_DIR / "map_engine.py"), str(target), "--1200", "--base", str(base),
+    ])
 
     # 3. HD-окружение 1024px (12 небес, 7 морей, 19 парусов, 20 флагов 512px и 10 PBR-текстур CC0-пропсов)
     _run_step("3/20 HD-текстуры неба, моря, парусов 1024px и CC0-пропсов", [

@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import math
 import os
 import shutil
@@ -380,11 +381,12 @@ def write_idf(path: str, mn: int, records: list[list[tuple[int, str, str]]]) -> 
         f.write(out)
 
 
-def _hash_name(s: str) -> int:
-    h = 2166136261
-    for b in s.encode("cp1251", "replace"):
-        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
-    return h
+def _hash_name(name: str) -> int:
+    """Match the case-sensitive island key recorded in the native IDF table."""
+    value = 0
+    for shift, byte in enumerate(name.encode("cp1251", "replace")):
+        value = ((value + byte) * (1 + (1 << shift))) & 0xFFFFFFFF
+    return value
 
 
 def build_islands_and_world_data(base_game_dir: str, target_game_dir: str, map_w: int = 2400, map_h: int = 1800) -> None:
@@ -417,17 +419,20 @@ def build_islands_and_world_data(base_game_dir: str, target_game_dir: str, map_w
             (0, "nation", str(isl.nation)),
         ])
 
-    # Затем разрушенные версии для штурмов (Dead_City_*)
-    for isl in ISLANDS:
-        if not isl.has_dead_version or not isl.city_id:
-            continue
+    # The map stops reading ports at the first negative cell. Keep the original
+    # ruin entries for the siege logic after that boundary.
+    hidden_ruins = {"Highrock", "Tendales"}
+    ruins = [isl for isl in ISLANDS if isl.has_dead_version and isl.city_id]
+    ruins.sort(key=lambda isl: isl.id not in hidden_ruins)
+    for index, isl in enumerate(ruins):
         did = isl.id + "_"
         cell, _, _ = isl.map_cell_scaled(map_w, map_h)
+        map_cell = -1 if index == 0 or isl.id in hidden_ruins else cell
         h = orig_hashes.get(did, _hash_name(did))
         records.append([
             (h, "name", did),
             (0, "class", isl.id),
-            (0, "map_cell", str(cell)),
+            (0, "map_cell", str(map_cell)),
             (0, "type", "4,3,10"),
             (0, "trade_name", "Warehouse"),
             (0, "town", f"Dead_{isl.city_id}"),
@@ -449,8 +454,10 @@ def build_islands_and_world_data(base_game_dir: str, target_game_dir: str, map_w
     # DGLMAPS и DESC для новых 6+ островов (сначала гарантируем валидные базовые шаблоны, а Blender перезапишет 3D-острова!)
     dgl_dir = os.path.join(target_game_dir, "RESOURCE", "DGLMAPS")
     desc_dir = os.path.join(target_game_dir, "RESOURCE", "DESC")
+    model_dir = os.path.join(target_game_dir, "RESOURCE", "MODELS")
     base_dgl = os.path.join(base_game_dir, "RESOURCE", "DGLMAPS")
     base_desc = os.path.join(base_game_dir, "RESOURCE", "DESC")
+    base_models = os.path.join(base_game_dir, "RESOURCE", "MODELS")
 
     all_goods = ["Wheat", "Linen", "Tobacco", "Mahogany", "Coffee", "Chocolate", "Wood", "Sugar", "Rum", "Silk", "Wine", "Fruits", "Cotton", "Cinnamon", "Ebony", "Sandal"]
     major_ships = [
@@ -489,7 +496,18 @@ def build_islands_and_world_data(base_game_dir: str, target_game_dir: str, map_w
         # 3. Уникальная морская карта глубин DGLMAPS/<id>.dlm (256x256) + <id>.dlt
         dlm_path = os.path.join(dgl_dir, f"{isl.id}.dlm")
         dlt_path = os.path.join(dgl_dir, f"{isl.id}.dlt")
-        _generate_island_dlm_dlt(isl, dlm_path, dlt_path, base_dgl)
+        if isl.coast_template:
+            # The coast and depth map must match the model in the original island description.
+            model_name = f"{isl.id}.CfF"
+            with open(os.path.join(base_desc, f"{isl.coast_template}.def"), "rb") as coast_desc:
+                coast_desc.seek(16)
+                source_model_name = coast_desc.read(256).split(b"\x00", 1)[0].decode("cp1251")
+            source_model = os.path.join(base_models, source_model_name)
+            shutil.copy2(source_model, os.path.join(model_dir, model_name))
+            shutil.copy2(os.path.join(base_dgl, f"{isl.coast_template}.dlm"), dlm_path)
+            shutil.copy2(os.path.join(base_dgl, f"{isl.coast_template}.dlt"), dlt_path)
+        else:
+            _generate_island_dlm_dlt(isl, dlm_path, dlt_path, base_dgl)
 
         # 4. Описание 3D-острова DESC/<id>.def (привязка к новому 3D-острову MODELS/<id>.cff)
         _generate_island_def(isl, base_desc, desc_dir)
@@ -520,7 +538,12 @@ def _generate_island_dlm_dlt(isl: IslandSpec, dlm_path: str, dlt_path: str, base
 
 
 def _generate_island_def(isl: IslandSpec, base_desc: str, desc_dir: str) -> None:
-    """Создаёт DESC/<id>.def, указывая на нашу новую 3D-модель острова <id>.cff и фирменный 3D-форт державы!"""
+    """Создает описание береговой модели, форта и пристани острова."""
+    if isl.coast_template == isl.id and isl.city_id and not isl.fort_guns:
+        # Keep the native dock aligned with the native coast on unfortified islands.
+        name = f"{isl.id}.def"
+        shutil.copy2(os.path.join(base_desc, name), os.path.join(desc_dir, name))
+        return
     # Берём за основу проверенный Highrock.def (с фортом) или Aliando2.def (без форта)
     tmpl_name = "Highrock.def" if isl.fort_guns > 0 else "Aliando2.def"
     data = bytearray(open(os.path.join(base_desc, tmpl_name), "rb").read())
@@ -534,7 +557,23 @@ def _generate_island_def(isl: IslandSpec, base_desc: str, desc_dir: str) -> None
         slot24_off = 4 + 24 * 296 + 12
         if slot24_off + 256 <= len(data):
             data[slot24_off : slot24_off + 256] = fort_cff
+        if isl.coast_template is None:
+            _locate_harbor_in_generated_bay(data)
     open(os.path.join(desc_dir, f"{isl.id}.def"), "wb").write(data)
+
+
+def _locate_harbor_in_generated_bay(data: bytearray) -> None:
+    records = range(4, len(data), 296)
+    dock = next(offset for offset in records if struct.unpack_from("<I", data, offset + 4)[0] == 210)
+    dock_x, _, dock_z = struct.unpack_from("<3f", data, dock + 268)
+    # The generated terrain opens to the sea along positive Z.
+    shift_x = -dock_x
+    shift_z = 22.0 - dock_z
+    for offset in records:
+        role, subtype = struct.unpack_from("<2I", data, offset + 4)
+        if role in (203, 204, 210) or (role, subtype) == (200, 223):
+            x, y, z = struct.unpack_from("<3f", data, offset + 268)
+            struct.pack_into("<3f", data, offset + 268, x + shift_x, y, z + shift_z)
 
 
 def _update_faction_texts_and_graphics(target_game_dir: str) -> None:
@@ -630,15 +669,13 @@ def build_full_map_system(base_game_dir: str, target_game_dir: str, map_w: int =
 
 
 if __name__ == "__main__":
-    base = r"C:\Users\vlado\Desktop\Корсары\Game"
-    target = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game"
-    if "--1200" in sys.argv:
-        mw, mh = 1200, 900
-    elif "--1440" in sys.argv:
-        mw, mh = 1440, 1080
-    elif "--2400" in sys.argv:
-        mw, mh = 2400, 1800
-    else:
-        mw, mh = 1200, 900
-    res = build_full_map_system(base, target, map_w=mw, map_h=mh)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", nargs="?", default=os.path.join(ROOT_DIR, "Evidence", "qa-poc", "Game"))
+    parser.add_argument("--base", default=os.path.join(os.path.dirname(ROOT_DIR), "Game"))
+    size = parser.add_mutually_exclusive_group()
+    for width in (1200, 1440, 2400):
+        size.add_argument(f"--{width}", dest="width", action="store_const", const=width)
+    parser.set_defaults(width=1200)
+    args = parser.parse_args()
+    res = build_full_map_system(args.base, args.target, map_w=args.width, map_h=args.width * 3 // 4)
     print("MAP SYSTEM BUILT:", res)
