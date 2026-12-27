@@ -27,7 +27,7 @@ from tf_codec import read_tf, write_tf
 
 ASSETS_TEX = ROOT_DIR / "Assets" / "textures"
 PROPS_CACHE_CANDIDATES = (
-    Path(r"C:\Users\vlado\.gemini\antigravity\brain\e760169c-3725-4b8f-ad06-46c8f756f81d\scratch\polyhaven_props"),
+    Path(__file__).resolve().parent.parent / "Assets" / "polyhaven_cc0_cache" / "props",
     ROOT_DIR / "Assets" / "polyhaven_cc0_cache" / "props",
 )
 
@@ -332,6 +332,6 @@ def build_hd_environment(base_game_dir: str | Path, target_game_dir: str | Path)
 
 
 if __name__ == "__main__":
-    base = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\Game"
-    tgt = sys.argv[2] if len(sys.argv) > 2 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    base = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parent.parent.parent / "Game")
+    tgt = sys.argv[2] if len(sys.argv) > 2 else str(Path(__file__).resolve().parent.parent / "Game")
     build_hd_environment(base, tgt)

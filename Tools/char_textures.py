@@ -531,8 +531,8 @@ def build_ui_screens(target_game_dir: str, menu_art_path: str | None, ui_bg_path
 
 
 if __name__ == "__main__":
-    base = r"C:\Users\vlado\Desktop\Корсары\Game"
-    target = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    base = str(Path(__file__).resolve().parent.parent.parent / "Game")
+    target = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parent.parent / "Game")
     menu_art = sys.argv[2] if len(sys.argv) > 2 else None
     ui_bg = sys.argv[3] if len(sys.argv) > 3 else None
     rework_all_character_textures(base, target)

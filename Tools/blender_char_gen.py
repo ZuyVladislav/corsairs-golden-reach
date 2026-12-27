@@ -18,6 +18,7 @@
   blender --background --python Tools/blender_char_gen.py -- <base_game_dir> <target_game_dir>
 """
 from __future__ import annotations
+from pathlib import Path
 
 import math
 import os
@@ -683,8 +684,8 @@ def upgrade_character_3d(
 def main():
     argv = sys.argv
     args = argv[argv.index("--") + 1 :] if "--" in argv else []
-    base_game = args[0] if len(args) > 0 else r"C:\Users\vlado\Desktop\Корсары\Game"
-    target_game = args[1] if len(args) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    base_game = args[0] if len(args) > 0 else str(Path(__file__).resolve().parent.parent.parent / "Game")
+    target_game = args[1] if len(args) > 1 else str(Path(__file__).resolve().parent.parent / "Game")
 
     clear_scene()
     # (cff_name, hat_tex, hat_style, outfit_style, epaulets, cloak, replace_ponytail)

@@ -17,6 +17,7 @@
   blender --background --python Tools/blender_world_gen.py -- <target_game_dir>
 """
 from __future__ import annotations
+from pathlib import Path
 
 import math
 import os
@@ -2405,7 +2406,7 @@ def main():
     skip_islands = "--skip-islands" in extra
     only_interiors = "--only-interiors" in extra
     pos_args = [a for a in extra if not a.startswith("--")]
-    target_game = pos_args[0] if pos_args else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    target_game = pos_args[0] if pos_args else str(Path(__file__).resolve().parent.parent / "Game")
 
     clear_scene()
     city_cnt = dead_cnt = isl_cnt = 0

@@ -276,7 +276,7 @@ class DialogBuilder:
                 if c.link_id == "link_exit":
                     return 4
                 if c.link_id in ("link_store", "link_shipyard"):
-                    return 3
+                    return -1
                 if "news" in c.link_id.lower() or "rumor" in c.link_id.lower():
                     return 2
                 return 0

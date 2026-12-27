@@ -17,11 +17,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SCRIPT_DIR.parent
 
 PROPS_CANDIDATES = (
-    Path(r"C:\Users\vlado\.gemini\antigravity\brain\e760169c-3725-4b8f-ad06-46c8f756f81d\scratch\polyhaven_props"),
+    Path(__file__).resolve().parent.parent / "Assets" / "polyhaven_cc0_cache" / "props",
     ROOT_DIR / "Assets" / "polyhaven_cc0_cache" / "props",
 )
 SHIPS_CANDIDATES = (
-    Path(r"C:\Users\vlado\.gemini\antigravity\brain\e760169c-3725-4b8f-ad06-46c8f756f81d\scratch\polyhaven_ships"),
+    Path(__file__).resolve().parent.parent / "Assets" / "polyhaven_cc0_cache" / "ships",
     ROOT_DIR / "Assets" / "polyhaven_cc0_cache",
 )
 

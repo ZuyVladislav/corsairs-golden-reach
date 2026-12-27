@@ -91,13 +91,13 @@ def patch_runtime_and_ui_scale(target_game: Path, *, windowed: bool = False) -> 
             "logbook_italic \t= 0.94,700,1,Cambria\r\n"
             "seadogs \t= 1.0,400,0,seawolf\r\n"
             "logbook\t\t= 0.94,700,1,Cambria\r\n"
-            "desc\t\t= 0.90,700,1,Tahoma\r\n"
+            "desc\t\t= 0.94,700,1,Tahoma\r\n"
             "\r\n"
             "[russian]\r\n"
             "logbook_italic \t= 0.94,700,1,Cambria\r\n"
             "seadogs \t= 1.0,400,0,seawolf\r\n"
             "logbook\t\t= 0.94,700,1,Cambria\r\n"
-            "desc\t\t= 0.90,700,1,Tahoma\r\n"
+            "desc\t\t= 0.94,700,1,Tahoma\r\n"
             "\r\n"
             "[DialogTerminal]\r\n"
             "font_shadow\t= 1\r\n"
@@ -270,7 +270,7 @@ def patch_ui_tables_and_readability(target_game: Path) -> None:
                     ln = _set_font(ln, "desc,11")
                     ln = re.sub(r"xo:\d+", "xo:694", ln)
                 elif key in ("editshiptovars", "editshoptovars"):
-                    ln = _set_font(ln, "desc,15")
+                    ln = _set_font(ln, "desc,18")
                     ln = _set_rgb(ln, "48,24,12")
                     ln = re.sub(r'rgb1\s*:\s*"[^"]*"', 'rgb1:"68,42,24"', ln)
                 elif key == "editshipname":
@@ -572,20 +572,22 @@ def patch_ui_dll_fonts_crisp(target_game: Path) -> None:
     data = town_dll.read_bytes()
     patches = [
         (
-            # Первичная отрисовка таблицы цифр Магазина (0x1000be5c): bUseBg=1, bg=RGB(64,32,16)
+            # Первичная отрисовка таблицы цифр Магазина (0x1000be5c): bUseBg=1, bg=RGB(40,18,8)
             [
                 bytes.fromhex("c7 41 30 01 00 00 00 6a 01 c7 41 24 a0 00 00 00 55 c7 41 28 81 00 00 00 53 c7 41 2c 5f 00 00 00"),
                 bytes.fromhex("c7 41 30 00 00 00 00 6a 01 c7 41 24 a0 00 00 00 55 c7 41 28 81 00 00 00 53 c7 41 2c 5f 00 00 00"),
+                bytes.fromhex("c7 41 30 01 00 00 00 6a 01 c7 41 24 40 00 00 00 55 c7 41 28 20 00 00 00 53 c7 41 2c 10 00 00 00"),
             ],
-            bytes.fromhex("c7 41 30 01 00 00 00 6a 01 c7 41 24 40 00 00 00 55 c7 41 28 20 00 00 00 53 c7 41 2c 10 00 00 00"),
+            bytes.fromhex("c7 41 30 01 00 00 00 6a 01 c7 41 24 28 00 00 00 55 c7 41 28 12 00 00 00 53 c7 41 2c 08 00 00 00"),
         ),
         (
-            # Обновление строки цифр после сделки (0x1000c085): bUseBg=1, bg=RGB(64,32,16)
+            # Обновление строки цифр после сделки (0x1000c085): bUseBg=1, bg=RGB(40,18,8)
             [
                 bytes.fromhex("c7 41 30 01 00 00 00 c7 41 24 a0 00 00 00 c7 41 28 81 00 00 00 c7 41 2c 5f 00 00 00"),
                 bytes.fromhex("c7 41 30 00 00 00 00 c7 41 24 a0 00 00 00 c7 41 28 81 00 00 00 c7 41 2c 5f 00 00 00"),
+                bytes.fromhex("c7 41 30 01 00 00 00 c7 41 24 40 00 00 00 c7 41 28 20 00 00 00 c7 41 2c 10 00 00 00"),
             ],
-            bytes.fromhex("c7 41 30 01 00 00 00 c7 41 24 40 00 00 00 c7 41 28 20 00 00 00 c7 41 2c 10 00 00 00"),
+            bytes.fromhex("c7 41 30 01 00 00 00 c7 41 24 28 00 00 00 c7 41 28 12 00 00 00 c7 41 2c 08 00 00 00"),
         ),
     ]
     changed = False
@@ -625,6 +627,6 @@ def apply_all(target_game: str | Path, *, windowed: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    tgt = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    tgt = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parent.parent / "Game")
     win = "--windowed" in sys.argv
     apply_all(tgt, windowed=win)

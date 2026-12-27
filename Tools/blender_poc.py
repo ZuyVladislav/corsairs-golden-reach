@@ -7,6 +7,7 @@
   blender --background --python Tools/blender_poc.py -- <target_game_dir>
 """
 from __future__ import annotations
+from pathlib import Path
 
 import math
 import os
@@ -897,8 +898,8 @@ def build_new_city_poc(game_dir: str):
 
 def main():
     argv = sys.argv
-    target_game = argv[argv.index("--") + 1] if "--" in argv else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game"
-    base_game = r"C:\Users\vlado\Desktop\Корсары\Game"
+    target_game = argv[argv.index("--") + 1] if "--" in argv else str(Path(__file__).resolve().parent.parent / "Evidence" / "qa-poc" / "Game")
+    base_game = str(Path(__file__).resolve().parent.parent.parent / "Game")
 
     try:
         from tex_procedural import generate_core_texture_pack

@@ -439,8 +439,8 @@ def build_all_forts_3d(target_game_dir: str) -> None:
 
 def main():
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
-    base_dir = argv[0] if len(argv) > 0 else r"C:\Users\vlado\Desktop\Корсары\Game"
-    target_dir = argv[1] if len(argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game"
+    base_dir = argv[0] if len(argv) > 0 else str(Path(__file__).resolve().parent.parent.parent / "Game")
+    target_dir = argv[1] if len(argv) > 1 else str(Path(__file__).resolve().parent.parent / "Evidence" / "qa-poc" / "Game")
     print("=== BUILDING 6 AAA NEW SHIPS + 41 AAA NPC FLEET + 4 FACTION 3D FORTS IN BLENDER 4.5.9 ===")
     from blender_ships_aaa import build_all_aaa_ships, build_all_npc_fleet_aaa
     build_all_aaa_ships(target_dir)

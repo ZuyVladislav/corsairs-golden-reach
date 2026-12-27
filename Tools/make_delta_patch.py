@@ -55,6 +55,7 @@ exit /b 1
 :copy_now
 echo Обновляю файлы в "%TARGET%" ...
 xcopy "%~dp0patch_files\*" "%TARGET%\" /E /Y /I /Q
+if exist "%~dp0Золотой Предел.exe" copy /Y "%~dp0Золотой Предел.exe" "%TARGET%\..\Золотой Предел.exe" >nul 2>&1
 if exist "%~dp0Настройки_Разрешения.bat" copy /Y "%~dp0Настройки_Разрешения.bat" "%TARGET%\..\Настройки_Разрешения.bat" >nul 2>&1
 if exist "%~dp0GraphicsSettings.ps1" copy /Y "%~dp0GraphicsSettings.ps1" "%TARGET%\..\GraphicsSettings.ps1" >nul 2>&1
 echo.
@@ -114,6 +115,9 @@ def main() -> int:
             args.out.unlink()
         with zipfile.ZipFile(args.out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as zf:
             zf.writestr("Применить_Патч.bat", APPLY_PATCH_BAT.replace("\n", "\r\n").encode("utf-8"))
+            launcher_exe = ROOT_DIR / "Золотой Предел.exe"
+            if launcher_exe.is_file():
+                zf.write(launcher_exe, "Золотой Предел.exe")
             bat_res = ROOT_DIR / "Настройки_Разрешения.bat"
             if bat_res.is_file():
                 zf.write(bat_res, "Настройки_Разрешения.bat")

@@ -25,7 +25,7 @@ for p in (str(SCRIPT_DIR), str(ROOT_DIR)):
 from cff_codec import CffModel, merge_meshes_by_texture, write_cff
 
 CACHE_CANDIDATES = (
-    Path(r"C:\Users\vlado\.gemini\antigravity\brain\e760169c-3725-4b8f-ad06-46c8f756f81d\scratch\polyhaven_ships"),
+    Path(__file__).resolve().parent.parent / "Assets" / "polyhaven_cc0_cache" / "ships",
     ROOT_DIR / "Assets" / "polyhaven_cc0_cache",
 )
 
@@ -418,6 +418,6 @@ def build_all_npc_fleet_aaa(target_game_dir: str) -> None:
 
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
-    tgt = argv[0] if argv else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    tgt = argv[0] if argv else str(Path(__file__).resolve().parent.parent / "Game")
     build_all_aaa_ships(tgt)
     build_all_npc_fleet_aaa(tgt)

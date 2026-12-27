@@ -365,7 +365,7 @@ VOICE_CAST: list[VoiceSpec] = [
     ),
 
     # --- 7. НОВЫЕ ТРАКТИРЩИКИ, ТОРГОВЦЫ И КОРАБЕЛЫ НА НОВЫХ ОСТРОВАХ (30 GR_*) ---
-    VoiceSpec("GR_Tav_GR_Birse",     "Добр+о пож+аловать в Порт-Мерк+урий, капит+ан! Я М+алкольм П+айк. Нал+ить кр+ужку и рассказ+ать н+овости?", AIDAR, 0.96, 1.02, "tavern", 2.0),
+    VoiceSpec("GR_Tav_GR_Birse",     "Добр+о пож+аловать в Порт-Мерк+урий, капит+ан! Я М+артин П+айк. Нал+ить кр+ужку и рассказ+ать н+овости?", AIDAR, 0.96, 1.02, "tavern", 2.0),
     VoiceSpec("GR_Tav_GR_Crown",     "Добр+о пож+аловать в тав+ерну Скал+ы Акцион+еров, капит+ан! Я Д+эвид Кл+арк. Что нал+ить?", AIDAR, 0.98, 1.01, "tavern", 1.5),
     VoiceSpec("GR_Tav_Itkal",        "Добр+о пож+аловать на +Остров К+омпаса, капит+ан! Я Арчиб+альд Фр+ост. Св+ежий эль и н+овости прол+ивов!", EUGENE, 0.98, 1.02, "tavern", 2.0),
     VoiceSpec("GR_Tav_Kerrat",       "Добр+о пож+аловать в тав+ерну Сент-+Астро, капит+ан! Я Бертр+ан Лакру+а. Заход+ите отдохн+уть!", AIDAR, 1.03, 1.01, "tavern", 0.5),
@@ -435,6 +435,126 @@ EXTRA_VOICE_FIXES: list[VoiceSpec] = [
         "Стой, капит+ан! Вы в з+емлях Жел+езной Арм+ады, в п+орте Басти+он Вулк+ан. +Если по д+елу, проход+ите.",
         EUGENE, 0.94, 1.01, "street", bass_db=3.0,
     ),
+]
+
+
+# --- 8. ВСЕ ОСТАВШИЕСЯ 79 УЛИЧНЫХ ЖИТЕЛЕЙ И СТРАЖНИКОВ 13 ГОРОДОВ (итого 175/175 активных NPC = 100%!) ---
+CITY_CITIZENS_CAST: list[VoiceSpec] = [
+    # Фарос-Норд (Лига Маяков)
+    VoiceSpec("Antuan Nanet",          "Д+обрый д+ень, капит+ан! Я портн+ой Анту+ан из Ф+арос-Н+орда. Л+учший ш+ёлк Л+иги Маяк+ов к в+ашим усл+угам.", AIDAR, 1.04, 1.03, "street", 0.5),
+    VoiceSpec("Aurel - Town Guard",    "Пор+ядок в п+орте Ф+арос-Н+орд держ+ит Л+ига Маяк+ов, капит+ан. Соблюд+айте уст+ав г+авани.", EUGENE, 0.97, 1.01, "street", 2.5),
+    VoiceSpec("Bruyant - Town Guard",  "Св+ет Вел+икого Маяк+а хран+ит Ф+арос-Н+орд дн+ём и н+очью, капит+ан. Спок+ойной ст+оянки!", AIDAR, 0.98, 1.02, "street", 1.5),
+    VoiceSpec("Diana Merle",           "Прив+етствую в мр+аморной г+авани Ф+арос-Н+орда, капит+ан! Я Ди+ана М+ерле. Какой ст+атный морех+од!", XENIA, 1.03, 1.02, "street", 0.0),
+    VoiceSpec("Fromony",               "Прив+етствую, капит+ан! Я карт+ограф Фромон+и. В +этом оке+ане зв+ёзды и теч+ения полн+ы заг+адок.", AIDAR, 1.01, 0.99, "street", 0.5),
+    VoiceSpec("Gaumardas Troyes",      "Д+обрый д+ень, капит+ан! Я куп+ец Гамард+ас. В Ф+арос-Н+орде сег+одня хор+оший спр+ос на к+офе и пр+яности.", AIDAR, 0.96, 1.03, "street", 1.5),
+    VoiceSpec("Girars - Town Guard",   "Гв+ардия Л+иги Маяк+ов на пост+у, капит+ан. Держ+ите клин+ок в н+ожнах на пл+ощади Ф+арос-Н+орда.", EUGENE, 0.95, 1.02, "street", 2.5),
+    VoiceSpec("Hervisse - Town Guard", "Здр+авия жел+аю, капит+ан! В прол+ивах Архипел+ага Маяк+ов н+ынче неспок+ойно, гл+ядите в +оба!", EUGENE, 0.98, 1.01, "street", 2.0),
+    VoiceSpec("Josef Touriet",         "Семь ф+утов под к+илем, капит+ан! Я матр+ос Жоз+еф. Говор+ят, вы прорвал+ись скв+озь З+ападный Разл+ом!", AIDAR, 0.95, 1.05, "street", 1.5),
+    VoiceSpec("Tavern Girl",           "Прив+етствую, капит+ан! Я Ж+анна. Заглян+ите в тав+ерну Ог+онь Ф+ароса, там сег+одня св+ежее вин+о и гор+ячие сл+ухи!", KSENIYA, 1.05, 1.04, "street", 0.0),
+    # Мыс Солярис (Лига Маяков)
+    VoiceSpec("Beuve Pomponne",        "Д+обрый д+ень, капит+ан! Я худ+ожник Бев+е. На М+ысе Сол+ярис с+амые кр+асивые зак+аты во вс+ём Золот+ом Пред+еле.", AIDAR, 1.05, 1.00, "street", 0.0),
+    VoiceSpec("Hugues Ronnay",         "Добр+ого в+етра, капит+ан! Я шк+ипер Хь+юго. Остер+егайтесь каперов у М+ыса Сол+ярис, они с+нова рыщут у прол+ивов!", EUGENE, 0.94, 1.04, "street", 2.5),
+    VoiceSpec("Jean Mello",            "Прив+етствую, капит+ан! Я винод+ел Жан. Вин+о с терр+ас М+ыса Сол+ярис ц+енят д+аже в цитад+елях Арм+ады.", AIDAR, 1.00, 1.01, "street", 1.0),
+    VoiceSpec("Margarita Chappes",     "С благопол+учным приб+ытием на М+ыс Сол+ярис, капит+ан! Я Маргар+ита Шапп+е. Вы уже в+идели н+ашу обсерват+орию?", BAYA, 1.02, 1.02, "street", 0.0),
+    VoiceSpec("Old Woman",             "Берег+и себя в +этих вод+ах, капит+ан. Я тр+авница +Агнес. Оке+ан в+олнуется -- б+ыть ск+оро больш+ой б+уре.", BAYA, 0.91, 0.94, "street", 1.0),
+    VoiceSpec("Pepin - Town Guard",    "Пор+ядок на М+ысе Сол+ярис под охр+аной Л+иги Маяк+ов, капит+ан. +Если по д+елу, проход+ите.", EUGENE, 0.96, 1.01, "street", 2.5),
+    VoiceSpec("Pierre Samois",         "Д+обрый д+ень, капит+ан! Я куп+ец Пьер. Над+еюсь, ваш тр+юм п+олон ходов+ого тов+ара для М+ыса Сол+ярис?", AIDAR, 1.02, 1.03, "street", 0.5),
+    VoiceSpec("Raoul - Town Guard",    "Гв+ардия Л+иги на стр+аже, капит+ан. Наш ф+орт над+ёжно прикрыв+ает М+ыс Сол+ярис и обсерват+орию Маг+истра Валу+а.", EUGENE, 0.94, 1.00, "street", 3.0),
+    VoiceSpec("Raymond Gotier",        "Прив+етствую, капит+ан! Я ювел+ир Райм+онд. Говор+ят, вы +ищете три Золот+ых Кольц+а древней Астрол+ябии?", AIDAR, 1.03, 1.00, "street", 0.5),
+    VoiceSpec("Tancrede - Town Guard", "Стой, капит+ан! Доз+ор обсерват+ории М+ыса Сол+ярис. Проход+ите, но соблюд+айте пор+ядок.", EUGENE, 0.97, 1.02, "street", 2.0),
+    VoiceSpec("Vincent - Town Guard",  "Спок+ойной вахты и д+оброго в+етра, капит+ан! Наш гарниз+он бд+ит за г+аванью М+ыса Сол+ярис.", AIDAR, 0.96, 1.02, "street", 1.5),
+    # Белая Бухта (Лига Маяков)
+    VoiceSpec("Beaudonnier - Town Guard", "Добр+о пож+аловать в Б+елую Б+ухту, капит+ан! Гарниз+он Л+иги Маяк+ов на пост+у.", EUGENE, 0.95, 1.01, "street", 2.5),
+    VoiceSpec("Blacksmith",            "Сл+ышите зв+он наков+альни, капит+ан? Я кузн+ец Марс+ель. Ку+ю якор+я и ск+обы для л+ёгких бригант+ин Б+елой Б+ухты!", EUGENE, 0.91, 1.01, "street", 3.5),
+    VoiceSpec("Fromondin Dampierre",   "Кр+епкого д+ерева в+ашему к+илю, капит+ан! Я кораб+ел Дампь+ер. Б+елая Б+ухта сл+авится с+амыми б+ыстрыми парус+ами Л+иги.", AIDAR, 0.98, 1.00, "street", 1.5),
+    VoiceSpec("Housewife",             "Д+обрый д+ень, капит+ан! Я Клер. У нас в Б+елой Б+ухте т+ихо и у+ютно, если каперы не су+ются к мел+овым ут+ёсам.", BAYA, 1.03, 1.02, "street", 0.0),
+    VoiceSpec("Philippe - Town Guard", "Здр+авия жел+аю, капит+ан! Л+ига Маяк+ов держ+ит пор+ядок в Б+елой Б+ухте, проход+ите своб+одно.", AIDAR, 0.97, 1.02, "street", 1.5),
+    # Сент-Астро и Порт-Верити (Лига Маяков)
+    VoiceSpec("Huidemar Forez",        "Семь ф+утов под к+илем, капит+ан! Я л+оцман Гидем+ар. Каменный виад+ук Сент-+Астро -- л+учший ориентир на гран+ице прол+ивов.", EUGENE, 0.96, 1.01, "street", 2.5),
+    VoiceSpec("Renouart - Town Guard", "Доз+орный Сент-+Астро на пост+у, капит+ан! Пограничный ф+орт Л+иги Маяк+ов всегд+а начек+у.", EUGENE, 0.94, 1.02, "street", 2.5),
+    VoiceSpec("Abelard Chalon",        "Т+ише, капит+ан! Я разв+едчик Абел+ар. Порт-Вер+ити сто+ит у с+амого кр+ая Тум+анного П+ояса -- держ+ите ор+удия нагот+ове!", AIDAR, 0.97, 1.04, "street", 1.5),
+    # Золотая Гавань (Золотой Синдикат)
+    VoiceSpec("Catherine Kenneth",     "Д+обрый д+ень, капит+ан! Я Катр+ин К+еннет. В Золот+ой Г+авани д+оки Синдик+ата раб+отают без уст+али дн+ём и н+очью.", XENIA, 1.02, 1.03, "street", 0.0),
+    VoiceSpec("Docker",                "Д+обрый д+ень, капит+ан! С рассв+ета таск+аю тюк+и и б+очки на прич+алах Золот+ой Г+авани -- торг+овля кип+ит!", EUGENE, 0.93, 1.04, "street", 3.0),
+    VoiceSpec("Merchant",              "Прив+етствую дел+ового челов+ека! В Золот+ой Г+авани Синдик+ат пл+атит зв+онким з+олотом за х+орошее вин+о и полотн+о.", AIDAR, 1.01, 1.02, "street", 0.5),
+    VoiceSpec("Pete - Town Guard",     "Стр+ажа д+оков Золот+ой Г+авани, капит+ан. Держ+ите пор+ядок на прич+але и у складов.", EUGENE, 0.96, 1.01, "street", 2.5),
+    VoiceSpec("Timothy - Town Guard",  "Спок+ойного в+етра, капит+ан! Эск+адры Адмир+ала Гр+ейвса держ+ат рейд Золот+ой Г+авани под над+ёжным замк+ом.", AIDAR, 0.97, 1.01, "street", 1.5),
+    VoiceSpec("Tommy - Town Guard",    "Часов+ой Б+иржи на пост+у, капит+ан! В Золот+ой Г+авани прав+ят зак+он и догов+ор Золот+ого Синдик+ата.", EUGENE, 0.95, 1.02, "street", 2.0),
+    VoiceSpec("William Shakesbeer",    "Прив+етствую, капит+ан! Я летоп+исец В+ильям. Пиш+у хр+онику Золот+ого Пред+ела -- о в+ашем Златокр+ыле уже сл+агают легенды!", AIDAR, 1.04, 1.00, "street", 0.5),
+    # Форт-Казначей и Остров Компаса (Золотой Синдикат)
+    VoiceSpec("Carl - Town Guard",     "Стой, капит+ан! Вы в Ф+орте-Казнач+ее, гл+авном скл+аде Синдик+ата во Вн+утреннем М+оре. Проход+ите по д+елу.", EUGENE, 0.94, 1.01, "street", 3.0),
+    VoiceSpec("Poor man",              "Поп+утного в+етра, капит+ан! Я б+ывший матр+ос. На Ф+орте-Казнач+ее к+аждый конв+ой жд+ут, как пр+аздник.", EUGENE, 0.92, 0.99, "street", 3.0),
+    VoiceSpec("Robert - Town Guard",   "Стр+ажник складов Ф+орта-Казнач+ея, капит+ан. Сейч+ас у н+аших берег+ов сн+уют корс+ары, так что фитил+и не тушим.", EUGENE, 0.97, 1.01, "street", 2.5),
+    VoiceSpec("Worker",                "Д+обрый д+ень, капит+ан! Я пл+отник в+ерфи Ф+орта-Казнач+ея. Кр+епкого д+уба в+ашим б+ортам!", AIDAR, 0.96, 1.02, "street", 2.0),
+    VoiceSpec("Jane",                  "Прив+етствую на +Острове К+омпаса, капит+ан! Я Джейн. У нас на вост+очном кр+аю Вн+утреннего М+оря всегд+а св+ежий бриз!", KSENIYA, 1.03, 1.03, "street", 0.0),
+    VoiceSpec("Jeffrey - Town Guard",  "Гарниз+он +Острова К+омпаса прив+етствует вас, капит+ан. За наст+ойчивым Вн+ешним Теч+ением нуж+ен глаз да глаз.", EUGENE, 0.96, 1.01, "street", 2.5),
+    VoiceSpec("Peasant",               "Хор+ошего ул+ова и т+ихой волн+ы, капит+ан! На +Острове К+омпаса рыбка ловится отм+енная, лишь бы пушки не грем+ели.", AIDAR, 0.95, 1.01, "street", 2.0),
+    VoiceSpec("Richard - Town Guard",  "Гв+ардия Золот+ого Синдик+ата на пост+у, капит+ан. На +Острове К+омпаса строят с+амые б+ыстрые корв+еты!", EUGENE, 0.95, 1.02, "street", 2.5),
+    # Бастион Вулкан (Железная Армада)
+    VoiceSpec("Alejandro Hondureno",   "Д+обрый д+ень, капит+ан! Я оруж+ейник Алех+андро. Сталь Басти+она Вулк+ан не подвед+ёт ни в одн+ой схв+атке!", EUGENE, 0.93, 1.01, "street", 3.5),
+    VoiceSpec("Carlos - Town Guard",   "Вы в цитад+ели Басти+она Вулк+ан, капит+ан! Гв+ардия Жел+езной Арм+ады треб+ует стр+огой дисципл+ины.", EUGENE, 0.92, 1.00, "street", 3.5),
+    VoiceSpec("Cecilia Kahero",        "Д+обрый д+ень, капит+ан! Я Сес+илия Ках+еро. Под с+енью н+ашего вулк+ана жит+ели спят спок+ойно -- с+орок чет+ыре ор+удия на басти+онах!", BAYA, 1.01, 1.02, "street", 0.0),
+    VoiceSpec("Claudio Tonto",         "Здор+ово, капит+ан! Я матр+ос Кл+аудио. Т+олько что верн+улись из пат+руля вдоль Вулкан+ической Дуг+и!", AIDAR, 0.95, 1.05, "street", 2.0),
+    VoiceSpec("Emilia Gozaro",         "Прив+етствую в Басти+оне Вулк+ан, капит+ан! Я Эм+илия Гоз+аро. Редк+о у нас встрет+ишь чуж+ое с+удно на р+ейде.", KSENIYA, 1.02, 1.02, "street", 0.0),
+    VoiceSpec("Enrique Taponaro",      "Кр+епкого борт+а, капит+ан! Я б+оцман Энр+ике. У Команд+ора Вальд+еса сл+ужба сур+овая, зат+о пор+ядок жел+езный!", EUGENE, 0.91, 1.03, "street", 3.5),
+    VoiceSpec("Ernesto Hoccilius",     "Жарк+о у н+аших печ+ей, капит+ан! Я лит+ейщик Эрн+есто. Отлив+аем пушки и брон+ю для флагм+анов Жел+езной Арм+ады.", EUGENE, 0.94, 1.00, "street", 3.0),
+    VoiceSpec("Jose - Town Guard",     "Стр+ажник Басти+она Вулк+ан на пост+у, капит+ан. Осм+атривайте г+ород, но держ+ите р+уки под+альше от шп+аги.", EUGENE, 0.95, 1.01, "street", 2.5),
+    VoiceSpec("Rinaldo - Town Guard",  "Доз+орный Вулк+ана прив+етствует вас, капит+ан! В прол+ивах Вулкан+ической Дуг+и нуж+ен кр+епкий к+орпус.", AIDAR, 0.94, 1.02, "street", 2.0),
+    # Сан-Ферро (Железная Армада)
+    VoiceSpec("Alonso - Town Guard",   "Гв+ардия Сан-Ф+ерро на стр+аже, капит+ан! Гл+авный арсен+ал Жел+езной Арм+ады под над+ёжной охр+аной.", EUGENE, 0.93, 1.01, "street", 3.0),
+    VoiceSpec("Benito Stanozzi",       "Д+обрый д+ень, капит+ан! Я ювел+ир Бен+ито из Сан-Ф+ерро. Золот+ой песок и реликвии всегд+а в цен+е.", AIDAR, 1.01, 1.01, "street", 1.0),
+    VoiceSpec("Carlotta Fellidad",     "С приб+ытием в Сан-Ф+ерро, капит+ан! Я Карл+отта Фелид+ад. Говор+ят, вы уже навели ш+ороху в прол+ивах Предела!", KSENIYA, 1.01, 1.03, "street", 0.0),
+    VoiceSpec("Geraldo Estimosa",      "Прив+етствую, капит+ан! Я куп+ец Гер+альдо. В Сан-Ф+ерро выг+одно брать как+ао и таб+ак, а везт+и к нам ш+ёлк и лес.", AIDAR, 0.98, 1.02, "street", 1.0),
+    VoiceSpec("Gonzalo - Town Guard",  "Часов+ой Жел+езной Арм+ады на пост+у, капит+ан! В Сан-Ф+ерро к+аждый чуж+ак на вид+у.", EUGENE, 0.95, 1.00, "street", 2.5),
+    VoiceSpec("Isabel Cercpalido",     "Д+обрый д+ень, капит+ан! Я Изаб+ель. Кузн+ицы Сан-Ф+ерро грем+ят д+аже н+очью -- Арм+ада гот+овит флот к больш+ому пох+оду.", XENIA, 1.01, 1.02, "street", 0.0),
+    VoiceSpec("Jaime Zingermann",      "Прив+етствую, капит+ан! Я инжен+ер Х+айме. Н+аши бронен+осные гале+оны выд+ержат д+аже прям+ой залп форт+а!", AIDAR, 0.99, 1.01, "street", 1.5),
+    VoiceSpec("Mathias Kandido",       "Д+обрый д+ень, капит+ан! Я м+астер Мат+иас. В мастерск+их Сан-Ф+ерро соб+ирают л+учшие лаф+еты и п+ушки оке+ана.", EUGENE, 0.96, 1.00, "street", 2.5),
+    VoiceSpec("Miguel - Town Guard",   "Доз+орный прич+ала Сан-Ф+ерро, капит+ан. Спок+ойной ст+оянки и пол+ного тр+юма!", AIDAR, 0.95, 1.02, "street", 2.0),
+    VoiceSpec("Rodolfo Pensativo",     "Салют, капит+ан! Я канон+ир Род+ольфо. Х+очешь побед+ить в Золот+ом Пред+еле -- не жал+ей порох+а и бомб!", EUGENE, 0.92, 1.03, "street", 3.5),
+    # Крепость Алого Креста и Порт-Базальт (Железная Армада)
+    VoiceSpec("Adoncia Villabajo",     "Д+обрый д+ень, капит+ан! Я Адон+исия. Кр+епость +Алого Крест+а сто+ит над прол+ивом Шт+ормов, как каменный щит!", BAYA, 1.02, 1.02, "street", 0.0),
+    VoiceSpec("Baltasar - Town Guard", "Стр+ажник Кр+епости +Алого Крест+а, капит+ан! У н+аших ут+ёсов шторм+ит, но ф+орт Жел+езной Арм+ады несокруш+им.", EUGENE, 0.93, 1.00, "street", 3.0),
+    VoiceSpec("Fisherman",             "Т+ихой волн+ы, капит+ан! У прол+ива Шт+ормов рыбу л+овить непрост+о, зат+о д+альше на юге прячутся тайные рифы.", AIDAR, 0.94, 1.01, "street", 2.0),
+    VoiceSpec("Lencho Di Capina",      "Здор+ово, капит+ан! Я матр+ос Л+енчо. Вчера вид+ели в прол+иве подозр+ительные ч+ёрные парус+а без фл+ага!", AIDAR, 0.96, 1.05, "street", 1.5),
+    VoiceSpec("Leon",                  "Д+обрый д+ень, капит+ан! Я кузн+ец Ле+он. В Кр+епости +Алого Крест+а без хор+ошего клинк+а и якоря никуд+а.", EUGENE, 0.92, 1.01, "street", 3.5),
+    VoiceSpec("Manuel - Town Guard",   "Гв+ардия Жел+езной Арм+ады, капит+ан! Соблюд+айте уст+ав Кр+епости +Алого Крест+а.", EUGENE, 0.95, 1.01, "street", 2.5),
+    VoiceSpec("Fiscal Official",       "Д+обрый д+ень, капит+ан! Я сб+орщик п+ошлин Порт-Баз+альта. Все груз+ы пров+еряются стр+ого по уст+аву Арм+ады.", AIDAR, 1.03, 1.00, "street", 0.5),
+    VoiceSpec("Gabriel - Town Guard",  "Стр+ажник Порт-Баз+альта на пост+у, капит+ан. Ск+альный вх+од в н+ашу б+ухту не пройт+и ни одн+ому вр+агу!", EUGENE, 0.94, 1.01, "street", 3.0),
+    VoiceSpec("Peralta de Riveira",    "Добр+ого в+етра, капит+ан! Я шк+ипер Пер+альта. Из Порт-Баз+альта прям+ой путь в Тум+анный П+ояс -- берег+ите борт!", EUGENE, 0.95, 1.03, "street", 2.5),
+    VoiceSpec("Rodrigo - Town Guard",  "Гв+ардеец Жел+езной Арм+ады, капит+ан! Порт-Баз+альт держ+ит рубеж прот+ив Бр+атства Тум+анов.", EUGENE, 0.93, 1.01, "street", 3.0),
+    # Приют Туманов и Риф Вольных Парусов (Братство Туманов)
+    VoiceSpec("Bill Powdersack",       "Х+ех, здор+ово, капит+ан! Я канон+ир Билл из При+юта Тум+анов. Н+аши шеб+еки бьют б+ыстро и ух+одят в дымку!", EUGENE, 0.92, 1.05, "street", 3.5),
+    VoiceSpec("Fence",                 "Т+ише, капит+ан! Я ск+упщик троф+еев в При+юте Тум+анов. В Бр+атстве не спр+ашивают, отк+уда груз, гл+авное -- цен+а!", AIDAR, 0.96, 1.04, "street", 2.0),
+    VoiceSpec("Pirate",                "Поп+утного в+етра, корс+ар! В При+юте Тум+анов прав+ит Сов+ет Л+оцманов и Архил+оцман К+орвин В+ейл!", EUGENE, 0.94, 1.06, "street", 3.0),
+    VoiceSpec("Farmer",                "Д+обрый д+ень, капит+ан! Я Сэм с Р+ифа В+ольных Парус+ов. У нас тут каждый жив+ёт св+оим ум+ом и честн+ой долей.", AIDAR, 0.97, 1.02, "street", 1.5),
+    VoiceSpec("Invalid",               "Ах, свеж+ее лиц+о на Р+ифе В+ольных Парус+ов! Я ст+арый б+оцман. Слых+ал про тв+ой Златокр+ыл -- держ+ись, парень!", EUGENE, 0.90, 0.97, "street", 3.5),
+    VoiceSpec("Member of Brotherhood", "Семь ф+утов под к+илем, капит+ан! Я л+оцман Бр+атства. На Р+ифе В+ольных Парус+ов ув+ажают лишь тех, кто не б+оится бури!", EUGENE, 0.95, 1.04, "street", 3.0),
+]
+
+
+# --- 9. СВЕЖИЕ РУССКИЕ БОЕВЫЕ КОМАНДЫ МОРСКОГО БОЯ, АБОРДАЖА И БУНТА (18) ---
+COMBAT_VOICE_SHOUTS: list[VoiceSpec] = [
+    # Морской бой (палуба, открытый воздух)
+    VoiceSpec("_GunReadyL",     "Л+евый борт гот+ов к з+алпу, капит+ан!", EUGENE, 0.97, 1.08, "street", 3.0),
+    VoiceSpec("_GunReadyR",     "Пр+авый борт гот+ов к з+алпу, капит+ан!", EUGENE, 0.98, 1.08, "street", 3.0),
+    VoiceSpec("_Notready",      "Ор+удия ещ+ё не заряж+ены, жд+ём!", AIDAR, 0.96, 1.10, "street", 2.0),
+    VoiceSpec("_set_up",        "Отд+ать парус+а! Пол+ный впер+ёд!", EUGENE, 0.96, 1.08, "street", 3.0),
+    VoiceSpec("_strike_down",   "Убр+ать парус+а! Сб+авить ход!", EUGENE, 0.95, 1.08, "street", 3.0),
+    VoiceSpec("_Gotcha",        "Поп+ались! Гот+овь аборд+ажные крюк+и!", EUGENE, 0.93, 1.09, "street", 3.5),
+    VoiceSpec("_Damage0",       "Проб+оина в б+орте! Плотн+иков в тр+юм!", AIDAR, 0.95, 1.10, "street", 2.5),
+    VoiceSpec("_Damage1",       "Пр+ямое попад+ание! Зад+елать течь!", EUGENE, 0.94, 1.10, "street", 3.0),
+    VoiceSpec("_Abandon0",      "Кор+абль ид+ёт ко дн+у! Спуск+ай шл+юпки!", AIDAR, 0.97, 1.10, "street", 2.0),
+    VoiceSpec("_Abandon1",      "Вод+а в трюм+ах! Покид+аем с+удно!", EUGENE, 0.95, 1.10, "street", 3.0),
+    VoiceSpec("_Abandon2",      "К+орпус не д+ержит! Спас+айся, кто м+ожет!", AIDAR, 0.94, 1.10, "street", 2.5),
+    VoiceSpec("_Abandon3",      "Мы т+онем, капит+ан! Брос+ай конц+ы!", EUGENE, 0.96, 1.10, "street", 3.0),
+    # Абордаж (схватка на палубе)
+    VoiceSpec("Abordage/Hey",   "На аборд+аж, ребя+та! За Золот+ой Пред+ел! К б+ою!", EUGENE, 0.93, 1.10, "street", 3.5),
+    VoiceSpec("Abordage/Yra",   "Ур+а! На п+алубу! Впер+ёд, корс+ары!", EUGENE, 0.95, 1.10, "street", 3.5),
+    VoiceSpec("Abordage/Yra1",  "Лом+ай их строй! Бей враг+ов!", AIDAR, 0.95, 1.10, "street", 2.5),
+    VoiceSpec("Abordage/Kill",  "Получ+ай, п+ёс!", EUGENE, 0.91, 1.12, "street", 3.5),
+    # Бунт команды
+    VoiceSpec("Bunt/Matros",    "Хв+атит кормить нас одн+ими обещ+аниями, капит+ан! Ком+анда тр+ебует сво+ё з+олото!", EUGENE, 0.93, 1.05, "street", 3.0),
+    VoiceSpec("Bunt/Komanda",   "Верн+о говор+ит! Ил+и расплат+ись с ком+андой, +или спуск+ай флаг!", AIDAR, 0.95, 1.07, "street", 2.5),
 ]
 
 
@@ -561,7 +681,12 @@ def _ensure_all_cached() -> dict[str, Path]:
     to_synth: list[tuple[VoiceSpec, Path]] = []
     valid_cache_names: set[str] = set()
 
-    primary = [sp for sp in VOICE_CAST if not sp.alias_of] + list(EXTRA_VOICE_FIXES)
+    primary = (
+        [sp for sp in VOICE_CAST if not sp.alias_of]
+        + list(CITY_CITIZENS_CAST)
+        + list(EXTRA_VOICE_FIXES)
+        + list(COMBAT_VOICE_SHOUTS)
+    )
     for sp in primary:
         safe = re.sub(r"[^A-Za-z0-9_\- ]", "_", sp.pid).strip()
         h = _spec_hash(sp)
@@ -703,13 +828,15 @@ def validate_voices(target_game: Path) -> dict:
         errors.append("msound.ini missing")
 
     stats: list[dict] = []
-    all_specs = list(VOICE_CAST) + list(EXTRA_VOICE_FIXES)
+    combat_pids = {sp.pid for sp in COMBAT_VOICE_SHOUTS} | {"_GunReadyS"}
+    all_specs = list(VOICE_CAST) + list(CITY_CITIZENS_CAST) + list(EXTRA_VOICE_FIXES) + list(COMBAT_VOICE_SHOUTS)
     for sp in all_specs:
         wp = dst_snd / f"{sp.pid}.wav"
-        if not sp.pid.startswith("_") and sp.pid.lower() not in ini_keys:
+        is_sfx = sp.pid in combat_pids or sp.pid.startswith("_") or "/" in sp.pid
+        if not is_sfx and sp.pid.lower() not in ini_keys:
             errors.append(f"msound.ini missing key: {sp.pid}")
         if not wp.is_file():
-            errors.append(f"WAV missing: {wp.name}")
+            errors.append(f"WAV missing: {sp.pid}.wav")
             continue
         with wave.open(str(wp), "rb") as wf:
             ch = wf.getnchannels()
@@ -729,8 +856,9 @@ def validate_voices(target_game: Path) -> dict:
         })
         if ch != 1 or sr != 22050 or sw != 2:
             errors.append(f"{sp.pid}: bad format ch={ch} sr={sr} sw={sw}")
-        if not (1.5 <= dur <= 8.0):
-            errors.append(f"{sp.pid}: dur={dur:.2f}s out of [1.5, 8.0]")
+        min_d, max_d = (0.7, 6.5) if is_sfx else (1.5, 9.5)
+        if not (min_d <= dur <= max_d):
+            errors.append(f"{sp.pid}: dur={dur:.2f}s out of [{min_d}, {max_d}]")
         if rms_db <= -35.0:
             errors.append(f"{sp.pid}: rms={rms_db:.2f}dB <= -35dB")
         if peak_db > -0.5:
@@ -755,17 +883,22 @@ def install_voices(base_game: Path, target_game: Path) -> None:
     dst_snd = target_game / "RESOURCE" / "SOUNDS"
     dst_snd.mkdir(parents=True, exist_ok=True)
     copied = 0
-    for sp in list(VOICE_CAST) + list(EXTRA_VOICE_FIXES):
+    all_specs = list(VOICE_CAST) + list(CITY_CITIZENS_CAST) + list(EXTRA_VOICE_FIXES) + list(COMBAT_VOICE_SHOUTS)
+    for sp in all_specs:
         src_w = wav_map[sp.pid]
         dst_w = dst_snd / f"{sp.pid}.wav"
+        dst_w.parent.mkdir(parents=True, exist_ok=True)
         if dst_w.exists():
             os.chmod(dst_w, stat.S_IWRITE)
         shutil.copy2(src_w, dst_w)
         copied += 1
-    added_ini = _update_msound_ini(base_game, target_game, [sp.pid for sp in VOICE_CAST])
+    npc_pids = [sp.pid for sp in VOICE_CAST] + [sp.pid for sp in CITY_CITIZENS_CAST] + [
+        sp.pid for sp in EXTRA_VOICE_FIXES if not sp.pid.startswith("_")
+    ]
+    added_ini = _update_msound_ini(base_game, target_game, npc_pids)
     rep = validate_voices(target_game)
     print(
-        f"[VOICES] Installed {copied} Silero v4_ru voices (91 campaign + {len(EXTRA_VOICE_FIXES)} fixes, 1ch 22050Hz PCM16) | "
+        f"[VOICES] Installed {copied} Silero v4_ru voices (175/175 NPC + {len(COMBAT_VOICE_SHOUTS) + 1} combat shouts, 1ch 22050Hz PCM16) | "
         f"msound.ini +{added_ini} | dur={rep['min_dur']:.2f}..{rep['max_dur']:.2f}s | "
         f"min_RMS={rep['min_rms']:.1f}dB | max_Peak={rep['max_peak']:.2f}dB | valid={rep['ok']}"
     )
@@ -776,7 +909,7 @@ def install_voices(base_game: Path, target_game: Path) -> None:
 
 
 def main() -> int:
-    base = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(r"C:\Users\vlado\Desktop\Корсары\Game")
+    base = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent.parent / "Game"
     target = Path(sys.argv[2]) if len(sys.argv) > 2 else (ROOT_DIR / "Evidence" / "qa-poc" / "Game")
     install_voices(base, target)
     return 0

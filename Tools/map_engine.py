@@ -496,69 +496,81 @@ def build_islands_and_world_data(base_game_dir: str, target_game_dir: str, map_w
         # 3. Уникальная морская карта глубин DGLMAPS/<id>.dlm (256x256) + <id>.dlt
         dlm_path = os.path.join(dgl_dir, f"{isl.id}.dlm")
         dlt_path = os.path.join(dgl_dir, f"{isl.id}.dlt")
+        coast_model_name: str | None = None
         if isl.coast_template:
-            # The coast and depth map must match the model in the original island description.
-            model_name = f"{isl.id}.CfF"
+            # Береговая модель, .def и карта глубин должны 100% соответствовать нативному шаблону (0 невидимых отмелей).
             with open(os.path.join(base_desc, f"{isl.coast_template}.def"), "rb") as coast_desc:
                 coast_desc.seek(16)
                 source_model_name = coast_desc.read(256).split(b"\x00", 1)[0].decode("cp1251")
             source_model = os.path.join(base_models, source_model_name)
-            shutil.copy2(source_model, os.path.join(model_dir, model_name))
+            if not os.path.isfile(source_model):
+                # В оригинальном Storm 1.0 старые .def ссылаются на .CLF, а на диске файл лежит как .CfF
+                alt_model = os.path.join(base_models, os.path.splitext(source_model_name)[0] + ".CfF")
+                if os.path.isfile(alt_model):
+                    source_model = alt_model
+            coast_model_name = f"{isl.id}.CfF"
+            shutil.copy2(source_model, os.path.join(model_dir, coast_model_name))
             shutil.copy2(os.path.join(base_dgl, f"{isl.coast_template}.dlm"), dlm_path)
             shutil.copy2(os.path.join(base_dgl, f"{isl.coast_template}.dlt"), dlt_path)
         else:
             _generate_island_dlm_dlt(isl, dlm_path, dlt_path, base_dgl)
 
-        # 4. Описание 3D-острова DESC/<id>.def (привязка к новому 3D-острову MODELS/<id>.cff)
-        _generate_island_def(isl, base_desc, desc_dir)
+        # 4. Описание 3D-острова DESC/<id>.def (нативный причал/форт шаблона + привязка к модели острова)
+        _generate_island_def(isl, base_desc, desc_dir, coast_model_name=coast_model_name)
 
     # Обновляем названия 4 новых фракций в TEXTS/RUSSIAN/INI/interface.ini
     _update_faction_texts_and_graphics(target_game_dir)
 
 
 def _generate_island_dlm_dlt(isl: IslandSpec, dlm_path: str, dlt_path: str, base_dgl: str) -> None:
-    """Генерирует карту глубин/коллизий острова .dlm (256x256 байт) под его форму (центр=суша, бухта на юге)."""
-    # Копируем шаблон .dlt (текстура мини-карты/воды) если нет собственного
+    """Резервный генератор карты глубин .dlm (256x256) в нативном диапазоне Storm 1.0 (0..30)."""
     ref_dlt = os.path.join(base_dgl, "Highrock.dlt")
     if not os.path.exists(dlt_path) and os.path.exists(ref_dlt):
         shutil.copy2(ref_dlt, dlt_path)
 
-    # Генерируем 256x256 карту высот/глубин .dlm (0=глубокая вода, >128=суша, оставляем открытый проход с юга к гавани!)
     yy, xx = np.mgrid[0:256, 0:256].astype(np.float32)
-    dx = (xx - 128.0) / 56.0
-    dy = (yy - 120.0) / 56.0
+    dx = (xx - 128.0) / 38.0
+    dy = (yy - 124.0) / 38.0
     ang = np.arctan2(dy, dx)
     dist = np.sqrt(dx * dx + dy * dy)
-    # Форма берега по seed
-    r_mod = 1.0 + 0.18 * np.sin(3 * ang + isl.seed * 0.7) + 0.10 * np.cos(5 * ang + isl.seed * 1.3)
-    # Вырезаем бухту-гавань на юге (dy > 0, |dx| < 0.35) чтобы корабль всегда безопасно подходил к порту!
-    bay = np.exp(-((dx / 0.32) ** 2 + ((dy - 0.78) / 0.45) ** 2)) * 0.75
-    h = np.clip((r_mod - dist - bay) * 240.0 + 40.0, 0, 255).astype(np.uint8)
+    r_mod = 1.0 + 0.14 * np.sin(3 * ang + isl.seed * 0.7) + 0.08 * np.cos(5 * ang + isl.seed * 1.3)
+    bay = np.exp(-((dx / 0.35) ** 2 + ((dy - 0.78) / 0.45) ** 2)) * 0.75
+    h = np.clip((r_mod - dist - bay) * 24.0, 0, 28).astype(np.uint8)
     open(dlm_path, "wb").write(h.tobytes())
 
 
-def _generate_island_def(isl: IslandSpec, base_desc: str, desc_dir: str) -> None:
+def _generate_island_def(
+    isl: IslandSpec, base_desc: str, desc_dir: str, coast_model_name: str | None = None
+) -> None:
     """Создает описание береговой модели, форта и пристани острова."""
-    if isl.coast_template == isl.id and isl.city_id and not isl.fort_guns:
-        # Keep the native dock aligned with the native coast on unfortified islands.
-        name = f"{isl.id}.def"
-        shutil.copy2(os.path.join(base_desc, name), os.path.join(desc_dir, name))
+    if isl.coast_template:
+        # Берём родной .def именно от coast_template — координаты причала, форта и батарей совпадают 1-в-1!
+        tmpl_path = os.path.join(base_desc, f"{isl.coast_template}.def")
+        data = bytearray(open(tmpl_path, "rb").read())
+        model_fn = (coast_model_name or f"{isl.id}.CfF").encode("cp1251")[:255].ljust(256, b"\x00")
+        data[16 : 16 + 256] = model_fn
+        # На Highrock / GR_Birse ставим наш проверенный фирменный 3D-форт державы в слот [24]
+        if isl.coast_template.lower() == "highrock" and isl.fort_guns > 0:
+            fort_style = isl.arch_style if isl.arch_style in ("synd", "leag", "arma", "mist") else "mist"
+            fort_cff = f"GR_Fort_{fort_style}.cff".encode("cp1251")[:255].ljust(256, b"\x00")
+            slot24_off = 4 + 24 * 296 + 12
+            if slot24_off + 256 <= len(data):
+                data[slot24_off : slot24_off + 256] = fort_cff
+        open(os.path.join(desc_dir, f"{isl.id}.def"), "wb").write(data)
         return
-    # Берём за основу проверенный Highrock.def (с фортом) или Aliando2.def (без форта)
+
+    # Фолбэк для сгенерированных островов без шаблона
     tmpl_name = "Highrock.def" if isl.fort_guns > 0 else "Aliando2.def"
     data = bytearray(open(os.path.join(base_desc, tmpl_name), "rb").read())
-    # В DEF: Count (4b), далее записи по 296 байт; в записи 0 (Class=200 Model) по смещению 4 + 12 = 16 лежит FileName[256]
     cff_name = f"{isl.id}.cff".encode("cp1251")[:255].ljust(256, b"\x00")
     data[16 : 16 + 256] = cff_name
-    # Для фортовых островов в слоте [24] подменяем HighrockFORT.cff на новый 3D-форт державы!
     if isl.fort_guns > 0:
         fort_style = isl.arch_style if isl.arch_style in ("synd", "leag", "arma", "mist") else "mist"
         fort_cff = f"GR_Fort_{fort_style}.cff".encode("cp1251")[:255].ljust(256, b"\x00")
         slot24_off = 4 + 24 * 296 + 12
         if slot24_off + 256 <= len(data):
             data[slot24_off : slot24_off + 256] = fort_cff
-        if isl.coast_template is None:
-            _locate_harbor_in_generated_bay(data)
+        _locate_harbor_in_generated_bay(data)
     open(os.path.join(desc_dir, f"{isl.id}.def"), "wb").write(data)
 
 

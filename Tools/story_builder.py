@@ -24,6 +24,7 @@ for p in (str(SCRIPT_DIR), str(ROOT_DIR)):
         sys.path.insert(0, p)
 
 from Design.WorldAtlas import FACTIONS, ISLANDS
+from Design.LoreAndDialogs import build_citizen_dialog, enrich_all_dialogs_and_records
 from story_sdk import (
     GoldenReachStoryBuilder,
     DialogChoice,
@@ -479,38 +480,9 @@ def _setup_items_and_stock_cast(c: GoldenReachStoryBuilder) -> dict:
     ]
     for idx_n, (pid, rname, isl_id, is_guard) in enumerate(other_city_npcs):
         spec = isl_by_id[isl_id.lower()]
-        fac = FACTIONS[spec.nation]
         nb = c.rework_stock_npc(pid, rname, "common")
-        if is_guard:
-            greet_variants = [
-                f"Порядок в порту {spec.ru_name} держит {fac.ru_name}, капитан. Держите клинок в ножнах и соблюдайте устав гавани.",
-                f"Стой, капитан! Вы в землях державы {fac.ru_name} -- порт {spec.ru_name}. Если пришли торговать или по делу, проходите.",
-                f"Спокойного ветра, капитан. Наш гарнизон в порту {spec.ru_name} несет службу день и ночь -- проливы нынче неспокойны.",
-            ]
-            nb.ensure_greeting(greet_variants[idx_n % len(greet_variants)])
-            nb.add_topic(
-                "port_info",
-                f"Расскажите про порт {spec.ru_name}.",
-                f"{spec.ru_name} -- важный опорный порт региона {spec.region}. Им владеет {fac.ru_name}. "
-                f"Таверну, торговую лавку и верфь найдете прямо на главной площади, а выход к кораблю -- у портовой арки.",
-                [("Благодарю за службу.", "exit", None)],
-                initial=True,
-            )
-        else:
-            cit_variants = [
-                f"Добрый день, капитан! Я {rname}. В порту {spec.ru_name} сейчас только и говорят о проливах Золотого Предела и древнем Гроте Первооткрывателей.",
-                f"Редкий гость в гавани {spec.ru_name}! Я {rname}. Торговля здесь кипит, но у проливов то и дело замечают черные паруса ренегатов.",
-                f"Попутного ветра, капитан! Загляните в местную таверну -- в порту {spec.ru_name} всегда найдутся свежие контракты и вести от моряков.",
-            ]
-            nb.ensure_greeting(cit_variants[idx_n % len(cit_variants)])
-            nb.add_topic(
-                "local_rumor",
-                "Что нового слышно в Золотом Пределе?",
-                f"Говорят, все четыре державы -- Золотой Синдикат, Лига Маяков, Железная Армада и Братство Туманов -- ищут три Кольца Астролябии. "
-                f"А в порту {spec.ru_name} купцы хорошо платят за ходовые грузы!",
-                [("Спасибо за вести.", "exit", None)],
-                initial=True,
-            )
+        build_citizen_dialog(nb, pid, rname, spec, is_guard, idx_n)
+        d[f"cit_{pid}"] = nb
 
     # 6. Заселение 7 СОВЕРШЕННО НОВЫХ ОСТРОВОВ (+ портов без таверны/верфи) живыми трактирщиками, торговцами и корабелами!
     new_ports = [
@@ -1408,6 +1380,9 @@ def _build_side_contracts(c: GoldenReachStoryBuilder, d: dict) -> None:
         )
         c.register_tag(sid, kind="side_trade", title=title, goods=goods_id, qty=qty)
 
+    isl_by_id = {isl.id.lower(): isl for isl in ISLANDS}
+    enrich_all_dialogs_and_records(c, d, isl_by_id)
+
 
 def build_golden_reach_story(base_game: str | Path, target_game: str | Path) -> dict:
     c = GoldenReachStoryBuilder(Path(base_game), Path(target_game))
@@ -1418,8 +1393,8 @@ def build_golden_reach_story(base_game: str | Path, target_game: str | Path) -> 
 
 
 if __name__ == "__main__":
-    base = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\Game"
-    target = sys.argv[2] if len(sys.argv) > 2 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game"
+    base = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parent.parent.parent / "Game")
+    target = sys.argv[2] if len(sys.argv) > 2 else str(Path(__file__).resolve().parent.parent / "Evidence" / "qa-poc" / "Game")
     res = build_golden_reach_story(base, target)
     print(
         f"[STORY] OK! files={res['files_written']} new_npcs={res['npcs']} "

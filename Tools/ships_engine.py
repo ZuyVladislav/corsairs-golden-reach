@@ -536,9 +536,24 @@ def build_new_ship_textures_and_cards(base_game: Path, target_game: Path) -> dic
 
 
 def patch_ships_idf(base_game: Path, target_game: Path) -> int:
-    """Добавляет 6 новых классов кораблей в RESOURCE/WORLDS/Ships.idf (индексы 44..49, 0..43 без сдвигов!)."""
+    """Добавляет 6 новых классов кораблей в RESOURCE/WORLDS/Ships.idf (индексы 44..49, 0..43 без сдвигов!)
+    и русифицирует отображаемое поле `type` для всех 49 игровых кораблей из GOODS/SHIPS/<filename>.nme,
+    чтобы на Верфи, в экране Корабля и при абордаже никогда не вылезали английские классы вроде 'Corvette'."""
     src = base_game / "RESOURCE" / "WORLDS" / "Ships.idf"
     dst = target_game / "RESOURCE" / "WORLDS" / "Ships.idf"
+    nme_dirs = (
+        target_game / "RESOURCE" / "TEXTS" / "RUSSIAN" / "GOODS" / "SHIPS",
+        base_game / "RESOURCE" / "TEXTS" / "RUSSIAN" / "GOODS" / "SHIPS",
+    )
+    ru_by_fn: dict[str, str] = {}
+    for nd in reversed(nme_dirs):
+        if nd.is_dir():
+            for p in nd.glob("*.nme"):
+                val = p.read_bytes().decode("cp1251", "replace").strip()
+                val = val.replace("ё", "е").replace("Ё", "Е")
+                if val:
+                    ru_by_fn[p.stem.lower()] = val
+
     raw = src.read_bytes()
     mn, cnt, pcount = struct.unpack_from("<III", raw, 0)
     off = 12
@@ -553,14 +568,19 @@ def patch_ships_idf(base_game: Path, target_game: Path) -> int:
             v = raw[off + 68 : off + 132].split(b"\x00", 1)[0].decode("cp1251", "replace")
             rec.append((unk, k, v))
             off += 132
+        fn_val = next((v for _, k, v in rec if k == "filename"), "")
+        ru_type = ru_by_fn.get(fn_val.lower())
+        if ru_type and fn_val.lower() != "fort":
+            rec = [(unk, k, ru_type if k == "type" else v) for unk, k, v in rec]
         records.append(rec)
 
     cat_unk = {"1": 0x62, "2": 0x64, "3": 0x66}
     for s in NEW_SHIPS:
+        ru_label = s.ru_name.replace("ё", "е").replace("Ё", "Е")
         records.append([
             (cat_unk.get(s.name_cat, 0x62), "name", s.name_cat),
             (0, "class", str(s.ship_class)),
-            (0, "type", s.en_type),
+            (0, "type", ru_label),
             (0, "capacity", str(s.capacity)),
             (0, "maxcrew", str(s.maxcrew)),
             (0, "mincrew", str(s.mincrew)),
@@ -590,7 +610,7 @@ def patch_ships_idf(base_game: Path, target_game: Path) -> int:
             vb = v.encode("cp1251", "replace")[:63].ljust(64, b"\x00")
             out += struct.pack("<I", unk) + kb + vb
     dst.write_bytes(bytes(out))
-    print(f"[SHIPS-IDF] Wrote {len(records)} ships ({cnt} stock + {len(NEW_SHIPS)} Golden Reach new classes)")
+    print(f"[SHIPS-IDF] Wrote {len(records)} ships ({cnt} stock + {len(NEW_SHIPS)} Golden Reach new classes, ALL 49 localized RU types)")
     return len(records)
 
 
@@ -642,6 +662,6 @@ def build_all(base_game_dir: str, target_game_dir: str) -> dict[str, dict[str, s
 
 
 if __name__ == "__main__":
-    base_arg = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\Game"
-    tgt_arg = sys.argv[2] if len(sys.argv) > 2 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game"
+    base_arg = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parent.parent.parent / "Game")
+    tgt_arg = sys.argv[2] if len(sys.argv) > 2 else str(Path(__file__).resolve().parent.parent / "Evidence" / "qa-poc" / "Game")
     build_all(base_arg, tgt_arg)

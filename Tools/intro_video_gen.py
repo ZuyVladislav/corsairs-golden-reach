@@ -32,8 +32,17 @@ from PIL import Image, ImageDraw, ImageFont
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SCRIPT_DIR.parent
 INTRO_ART_DIR = ROOT_DIR / "Assets" / "intro"
-SILERO_MODEL_PT = Path(
-    r"C:\Users\vlado\.cache\torch\hub\snakers4_silero-models_master\src\silero\model\v4_ru.pt"
+INTRO_GEMINI_DIR = ROOT_DIR / "Assets" / "intro_gemini"
+SILERO_MODEL_PT = (
+    Path.home()
+    / ".cache"
+    / "torch"
+    / "hub"
+    / "snakers4_silero-models_master"
+    / "src"
+    / "silero"
+    / "model"
+    / "v4_ru.pt"
 )
 
 _SILERO_MODEL = None
@@ -694,19 +703,260 @@ def _remove_part1_mother_intro(target_game: Path) -> dict:
     return {"ani_replaced": ani_written, "silenced_part1_voices": silenced}
 
 
+def _extract_mp4_frames(mp4_path: Path, fps: int, out_w: int = 640, out_h: int = 480) -> list[Image.Image]:
+    """Декодирует MP4 в список RGB-кадров 640x480 (заполнение кадра с центр-кропом без искажений)."""
+    cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error",
+        "-i", str(mp4_path),
+        "-vf", f"fps={fps},scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h}",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+    ]
+    res = subprocess.run(cmd, capture_output=True, check=True)
+    raw = res.stdout
+    frame_bytes = out_w * out_h * 3
+    n = len(raw) // frame_bytes
+    return [
+        Image.frombytes("RGB", (out_w, out_h), raw[i * frame_bytes : (i + 1) * frame_bytes])
+        for i in range(n)
+    ]
+
+
+def _build_logo1_from_gemini(mp4_path: Path, out_avi: Path, tmp: Path, *, silent_audio: bool = False) -> None:
+    """logo1.avi (~5.5-6.0 сек, 20 fps, <=4.2 МБ): видеоклип астролябии над океаном + золотые русские титры."""
+    fps = 20
+    frames = _extract_mp4_frames(mp4_path, fps)
+    if not frames:
+        raise RuntimeError(f"Не удалось извлечь кадры из {mp4_path}")
+    n_frames = len(frames)
+    dur = n_frames / float(fps)
+
+    aud_wav = tmp / "logo1_gemini_aud.wav"
+    if silent_audio:
+        _make_silence_wav(dur, aud_wav)
+    else:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(mp4_path), "-t", f"{dur:.3f}",
+                "-af", f"afade=t=in:d=0.25,afade=t=out:st={max(0.1, dur - 0.6):.2f}:d=0.6,loudnorm=I=-16:TP=-2.0:LRA=8",
+                "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", str(aud_wav),
+            ],
+            check=True,
+        )
+
+    f_big = _load_font(52, bold=True)
+    f_sub = _load_font(25, bold=True)
+    f_tag = _load_font(16, bold=False)
+
+    rendered: list[Image.Image] = []
+    for i, base_im in enumerate(frames):
+        t_s = i / float(fps)
+        # Плавный fade-in/out видео
+        v_fade = min(1.0, (i + 1) / 5.0, (n_frames - i) / 10.0)
+        # Заголовок появляется с 0.4с и мягко гаснет за 0.5с до конца, не закрывая астролябию целиком
+        txt_a = 0.0
+        if t_s >= 0.35:
+            txt_a = min(1.0, (t_s - 0.35) / 0.55, max(0.0, (dur - 0.45 - t_s) / 0.50))
+        im = base_im
+        if v_fade < 0.999:
+            arr = (np.asarray(im, dtype=np.float32) * v_fade).astype(np.uint8)
+            im = Image.fromarray(arr, "RGB")
+        if txt_a > 0.02:
+            ov = Image.new("RGBA", (640, 480), (0, 0, 0, 0))
+            dr = ImageDraw.Draw(ov)
+            # Деликатное затемнение нижней трети под титры, чтобы центр со штормом и астролябией оставался ярким
+            band_h = 165
+            for y in range(band_h):
+                ba = int(165 * txt_a * ((y / float(band_h)) ** 0.8))
+                dr.line([(0, 480 - band_h + y), (640, 480 - band_h + y)], fill=(6, 9, 14, ba))
+            a = int(255 * txt_a)
+            dr.rectangle([14, 14, 626, 466], outline=(218, 176, 76, int(190 * txt_a)), width=2)
+            for ox, oy in ((-2, 2), (2, 2), (0, 3)):
+                dr.text((320 + ox, 355 + oy), "КОРСАРЫ II", font=f_big, fill=(0, 0, 0, a), anchor="mm")
+            dr.text((320, 355), "КОРСАРЫ II", font=f_big, fill=(250, 212, 102, a), anchor="mm")
+            dr.line([(168, 388), (472, 388)], fill=(232, 188, 78, a), width=2)
+            for ox, oy in ((-1, 1), (1, 1)):
+                dr.text((320 + ox, 412 + oy), "ЗОЛОТОЙ ПРЕДЕЛ", font=f_sub, fill=(0, 0, 0, a), anchor="mm")
+            dr.text((320, 412), "ЗОЛОТОЙ ПРЕДЕЛ", font=f_sub, fill=(242, 236, 214, a), anchor="mm")
+            dr.text(
+                (320, 444),
+                "Продолжение легенды Николаса Шарпа",
+                font=f_tag,
+                fill=(220, 210, 186, int(235 * txt_a)),
+                anchor="mm",
+            )
+            im = Image.alpha_composite(im.convert("RGBA"), ov).convert("RGB")
+        rendered.append(im)
+
+    for qs in (26, 32, 38):
+        _encode_cinepak_avi(rendered, fps, aud_wav, out_avi, qscale=qs, strips=2)
+        if out_avi.stat().st_size <= 4_300_000:
+            break
+
+
+def _build_logo2_from_gemini(
+    part1_mp4: Path,
+    part2_mp4: Path,
+    out_avi: Path,
+    tmp: Path,
+    *,
+    silent_audio: bool = False,
+) -> None:
+    """logo2.avi (~19-20 сек, 16 fps, <=12.0 МБ): кинематографический пролог из 2 сцен Gemini + русская озвучка Silero."""
+    fps = 16
+    f1 = _extract_mp4_frames(part1_mp4, fps)
+    f2 = _extract_mp4_frames(part2_mp4, fps)
+    if not f1 or not f2:
+        raise RuntimeError("Не удалось извлечь кадры из видеопролога Gemini")
+
+    xfade_f = int(round(0.8 * fps))  # 0.8s кроссфейд между 1 и 2 клипом
+    xfade_f = min(xfade_f, len(f1) // 3, len(f2) // 3)
+
+    merged: list[Image.Image] = []
+    merged.extend(f1[:-xfade_f])
+    for k in range(xfade_f):
+        w = (k + 1) / float(xfade_f + 1)
+        merged.append(Image.blend(f1[len(f1) - xfade_f + k], f2[k], w))
+    merged.extend(f2[xfade_f:])
+
+    total_frames = len(merged)
+    total_dur = total_frames / float(fps)
+    dur1 = len(f1) / float(fps)
+    xfade_s = xfade_f / float(fps)
+
+    # 4 синхронизированные главы пролога (по времени кадров двух клипов)
+    chapters = [
+        (
+            0.35, 5.25,
+            "БУРЯ ЗАПАДНОГО РАЗЛОМА",
+            [
+                "Изумрудный шторм разметал эскадру за краем старых карт.",
+                "Сквозь стену молний прорвался лишь верный шлюп 'Златокрыл'.",
+            ],
+            "Изумр+удный шт+орм размет+ал эск+адру за кр+аем ст+арых к+арт. Скв+озь ст+ену м+олний прорв+ался лишь шл+юп Златокр+ыл.",
+        ),
+        (
+            5.45, 10.15,
+            "НОВЫЙ ОКЕАН: ЗОЛОТОЙ ПРЕДЕЛ",
+            [
+                "За стеной бури открылся неведомый океан -- Золотой Предел.",
+                "Двадцать шесть островов и огни Порт-Аурелии на горизонте.",
+            ],
+            "За стен+ой б+ури откр+ылся нев+едомый оке+ан -- Золот+ой Пред+ел, и огн+и П+орт-Аур+елии на гориз+онте.",
+        ),
+        (
+            10.45, 15.10,
+            "ЧЕТЫРЕ ДЕРЖАВЫ И ТАЙНА ГРОТА",
+            [
+                "Синдикат, Лига Маяков, Железная Армада и Братство Туманов",
+                "ведут тайную войну за путь в Грот Первооткрывателей.",
+            ],
+            "Синдик+ат, Л+ига Маяк+ов, Жел+езная Арм+ада и Бр+атство Тум+анов вед+ут войн+у за Гр+от Первооткрыв+ателей.",
+        ),
+        (
+            15.35, max(16.5, total_dur - 0.35),
+            "СУДЬБА ПРЕДЕЛА В ТВОИХ РУКАХ",
+            [
+                "Собери три Золотых Кольца древней Астролябии,",
+                "сокруши врагов и определи будущее Золотого Предела!",
+            ],
+            "Собер+и три Золот+ых Кольц+а Астрол+ябии и определ+и судьб+у Золот+ого Пред+ела!",
+        ),
+    ]
+
+    sr = 22050
+    total_samples = int(round(total_dur * sr))
+    final_aud = tmp / "logo2_gemini_aud.wav"
+
+    if silent_audio:
+        _make_silence_wav(total_dur, final_aud)
+    else:
+        voice_mix = np.zeros(total_samples, dtype=np.float32)
+        for idx, (t0, t1, _, _, narration) in enumerate(chapters):
+            vw = tmp / f"gvoice_{idx}.wav"
+            ok = _synth_silero_narration(narration, vw, speaker="eugene", speed=1.10)
+            if not ok:
+                ok = _synth_sapi_fallback(narration, vw, rate=2)
+            if ok and vw.is_file():
+                with wave.open(str(vw), "rb") as wf:
+                    pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+                start = int(round((t0 + 0.12) * sr))
+                max_len = int(round(max(1.0, (t1 - t0)) * sr))
+                chunk = pcm[:max_len]
+                end = min(total_samples, start + len(chunk))
+                if end > start:
+                    voice_mix[start:end] += chunk[: end - start] * 0.98
+
+        voice_full = tmp / "gvoice_full.wav"
+        with wave.open(str(voice_full), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(np.clip(voice_mix * 32767.0, -32768, 32767).astype(np.int16).tobytes())
+
+        # Извлекаем и склеиваем оркестровые саундтреки из обоих клипов Gemini с кроссфейдом и ducking под диктора
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(voice_full),
+                "-i", str(part1_mp4),
+                "-i", str(part2_mp4),
+                "-filter_complex",
+                f"[1:a]atrim=0:{dur1:.3f},asetpts=PTS-STARTPTS[a1];"
+                f"[2:a]asetpts=PTS-STARTPTS[a2];"
+                f"[a1][a2]acrossfade=d={xfade_s:.2f}:c1=tri:c2=tri,atrim=0:{total_dur:.3f},"
+                f"volume=0.38,afade=t=in:d=0.35,afade=t=out:st={max(0.2, total_dur - 0.9):.2f}:d=0.9[bg];"
+                f"[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,"
+                f"alimiter=limit=0.92:level=false[out]",
+                "-map", "[out]", "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le",
+                str(final_aud),
+            ],
+            check=True,
+        )
+
+    rendered: list[Image.Image] = []
+    for fi, base_im in enumerate(merged):
+        t_s = fi / float(fps)
+        im = base_im
+        for t0, t1, title, lines, _ in chapters:
+            if t0 <= t_s <= t1:
+                cap_a = min(1.0, (t_s - t0) / 0.35, (t1 - t_s) / 0.35)
+                im = _draw_wrapped_caption(im, title, lines, cap_a)
+                break
+        g_fade = min(1.0, (fi + 1) / 4.0, (total_frames - fi) / 10.0)
+        if g_fade < 0.999:
+            arr = (np.asarray(im, dtype=np.float32) * g_fade).astype(np.uint8)
+            im = Image.fromarray(arr, "RGB")
+        rendered.append(im)
+
+    for qs in (26, 32, 38, 44):
+        _encode_cinepak_avi(rendered, fps, final_aud, out_avi, qscale=qs, strips=2)
+        if out_avi.stat().st_size <= 12_000_000:
+            break
+
+
 def build_intro_videos(base_game: str | Path, target_game: str | Path, *, silent_audio: bool = False) -> dict:
     base = Path(base_game).resolve()
     tgt = Path(target_game).resolve()
     wdir = tgt / "RESOURCE" / "WORLDS"
     wdir.mkdir(parents=True, exist_ok=True)
+    g1 = INTRO_GEMINI_DIR / "logo1_raw.mp4"
+    g2a = INTRO_GEMINI_DIR / "logo2_part1_raw.mp4"
+    g2b = INTRO_GEMINI_DIR / "logo2_part2_raw.mp4"
+    use_gemini = g1.is_file() and g2a.is_file() and g2b.is_file()
     with tempfile.TemporaryDirectory(prefix="gr_intro_") as td:
         tmp = Path(td)
         l1 = wdir / "logo1.avi"
         l2 = wdir / "logo2.avi"
-        _build_logo1_title_avi(base, l1, tmp, silent_audio=silent_audio)
-        _build_logo2_story_avi(base, l2, tmp, silent_audio=silent_audio)
+        if use_gemini:
+            _build_logo1_from_gemini(g1, l1, tmp, silent_audio=silent_audio)
+            _build_logo2_from_gemini(g2a, g2b, l2, tmp, silent_audio=silent_audio)
+        else:
+            _build_logo1_title_avi(base, l1, tmp, silent_audio=silent_audio)
+            _build_logo2_story_avi(base, l2, tmp, silent_audio=silent_audio)
     intro_fix = _remove_part1_mother_intro(tgt)
     return {
+        "source": "gemini_mp4" if use_gemini else "ken_burns_jpg",
         "logo1_bytes": l1.stat().st_size,
         "logo2_bytes": l2.stat().st_size,
         "silent_audio": silent_audio,
@@ -717,7 +967,7 @@ def build_intro_videos(base_game: str | Path, target_game: str | Path, *, silent
 if __name__ == "__main__":
     pos_args = [a for a in sys.argv[1:] if not a.startswith("--")]
     silent = "--silent-audio" in sys.argv[1:]
-    base = pos_args[0] if len(pos_args) > 0 else r"C:\Users\vlado\Desktop\Корсары\Game"
-    target = pos_args[1] if len(pos_args) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    base = pos_args[0] if len(pos_args) > 0 else str(Path(__file__).resolve().parent.parent.parent / "Game")
+    target = pos_args[1] if len(pos_args) > 1 else str(Path(__file__).resolve().parent.parent / "Game")
     res = build_intro_videos(base, target, silent_audio=silent)
     print(f"[INTRO-AVI] Built native AVI 1.0 Cinepak sequel intro videos & clean New Game start! {res}")

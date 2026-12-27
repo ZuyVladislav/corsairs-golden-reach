@@ -6,6 +6,7 @@
 Никакой «квадратной пиксельной сетки» — богатый ручной RPG-рельеф!
 """
 from __future__ import annotations
+from pathlib import Path
 
 import math
 import os
@@ -421,7 +422,7 @@ def generate_core_texture_pack(tex_dir: str) -> list[str]:
 
 
 if __name__ == "__main__":
-    target_dir = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    target_dir = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parent.parent / "Game")
     tex_out = os.path.join(target_dir, "RESOURCE", "TEXTURES") if os.path.isdir(os.path.join(target_dir, "RESOURCE")) else target_dir
     files = generate_core_texture_pack(tex_out)
     print(f"[TEX-HD] Generated {len(files)} high-res 1024px variety 3D textures in {tex_out}")

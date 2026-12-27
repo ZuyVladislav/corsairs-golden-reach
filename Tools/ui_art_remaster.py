@@ -466,7 +466,7 @@ def _upgrade_ribbons_and_buttons(base_game: Path, target_game: Path) -> int:
 
 
 def main() -> int:
-    base = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(r"C:\Users\vlado\Desktop\Корсары\Game")
+    base = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent.parent / "Game"
     target = Path(sys.argv[2]) if len(sys.argv) > 2 else (ROOT_DIR / "Game")
     _upgrade_portrait(base, target)
     _upgrade_fons(base, target)

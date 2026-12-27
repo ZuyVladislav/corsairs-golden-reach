@@ -140,7 +140,7 @@ def remaster_audio(base_game: Path, target_game: Path) -> None:
 
 
 def main() -> int:
-    base = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(r"C:\Users\vlado\Desktop\Корсары\Game")
+    base = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent.parent / "Game"
     target = Path(sys.argv[2]) if len(sys.argv) > 2 else (ROOT_DIR / "Game")
     remaster_audio(base, target)
     return 0

@@ -27,7 +27,7 @@ for p in (str(SCRIPT_DIR), str(ROOT_DIR)):
 from tf_codec import write_tf
 
 DEFAULT_CACHE_CANDIDATES = (
-    Path(r"C:\Users\vlado\.gemini\antigravity\brain\e760169c-3725-4b8f-ad06-46c8f756f81d\scratch\polyhaven_ships"),
+    Path(__file__).resolve().parent.parent / "Assets" / "polyhaven_cc0_cache" / "ships",
     ROOT_DIR / "Assets" / "polyhaven_cc0_cache",
 )
 
@@ -235,6 +235,6 @@ def build_all_aaa_ship_textures(target_game_dir: str | Path, preview_png_dir: st
 
 
 if __name__ == "__main__":
-    tgt = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Game"
+    tgt = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parent.parent / "Game")
     prev = sys.argv[2] if len(sys.argv) > 2 else None
     build_all_aaa_ship_textures(tgt, prev)

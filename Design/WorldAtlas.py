@@ -124,6 +124,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Silk", "Wine", "Linen"), imports=("Coffee", "Mahogany", "Spices"),
         desc="Северная столица Лиги Маяков. Мраморная гавань под трехъярусным маяком, где собираются картографы и вольные купцы.",
         has_dead_version=True, is_major_shipyard=True,
+        coast_template="Belflor",
     ),
     IslandSpec(
         id="d'Orange", ru_name="Мыс Солярис", region="Архипелаг Маяков", nation=2,
@@ -133,6 +134,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Wine", "Fruits", "Wheat"), imports=("Rum", "Ebony", "Cinnamon"),
         desc="Солнечный террасный полис Лиги. Известен обсерваторией на скале и виноградниками у самой воды.",
         has_dead_version=True,
+        coast_template="d'Orange",
     ),
     IslandSpec(
         id="Omory", ru_name="Белая Бухта", region="Архипелаг Маяков", nation=2,
@@ -142,6 +144,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Linen", "Cotton", "Wheat"), imports=("Tobacco", "Gold", "Weapons"),
         desc="Тихая лагуна с меловыми утесами и верфями легких бригантин Лиги Маяков.",
         has_dead_version=True,
+        coast_template="Omory",
     ),
     IslandSpec(
         id="Kerrat", ru_name="Сент-Астро", region="Архипелаг Маяков", nation=2,
@@ -150,6 +153,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="twin", island_radius=44, seed=104,
         exports=("Silk", "Sandal", "Wine"), imports=("Sugar", "Wood", "Rum"),
         desc="Двойной остров, соединенный каменным виадуком. Форпост Лиги на границе с владениями Синдиката.",
+        coast_template="Kerrat",
     ),
     IslandSpec(
         id="Tchia Hoa", ru_name="Порт-Верити", region="Архипелаг Маяков", nation=2,
@@ -158,6 +162,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="crescent", island_radius=40, seed=105,
         exports=("Fruits", "Wood", "Linen"), imports=("Chocolate", "Coffee", "Silk"),
         desc="Западный приграничный порт Лиги, откуда уходят экспедиции в Туманный Пояс.",
+        coast_template="Tchia Hoa",
     ),
 
     # --- СЕВЕРО-ВОСТОК И ЦЕНТР: Внутреннее Море Золотого Синдиката (nation=0) ---
@@ -179,6 +184,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Gold", "Coffee", "Tobacco"), imports=("Linen", "Wine", "Fruits"),
         desc="Богатейшая фактория северо-востока с двойной стеной бастионов и сухими доками Синдиката.",
         has_dead_version=True, is_major_shipyard=True,
+        coast_template="Tendales",
     ),
     IslandSpec(
         id="DeadIsland", ru_name="Форт-Казначей", region="Внутреннее Море", nation=0,
@@ -188,6 +194,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Mahogany", "Sugar", "Rum"), imports=("Silk", "Wine", "Chocolate"),
         desc="Укрепленный складской остров в центре архипелага, через который идут конвои с пряностями.",
         has_dead_version=True,
+        coast_template="Deadisland",
     ),
     IslandSpec(
         id="Itkal", ru_name="Остров Компаса", region="Внутреннее Море", nation=0,
@@ -196,6 +203,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="spire", island_radius=44, seed=204,
         exports=("Cinnamon", "Coffee", "Cotton"), imports=("Wood", "Wheat", "Wine"),
         desc="Восточный аванпост Золотого Синдиката у Внешнего Течения. Славится верфью быстроходных корветов.",
+        coast_template="Itkal",
     ),
     IslandSpec(
         id="GR_Birse", ru_name="Порт-Меркурий", region="Внутреннее Море", nation=0,
@@ -213,6 +221,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="plateau", island_radius=48, seed=206,
         exports=("Ebony", "Mahogany", "Wood"), imports=("Wine", "Linen", "Coffee"),
         desc="Восточная крепость Синдиката, охраняющая судоходные проливы от флотилий Железной Армады.",
+        coast_template="Tendales",
     ),
 
     # --- ЮГО-ВОСТОК: Вулканическая Дуга Железной Армады (nation=3) ---
@@ -224,6 +233,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Weapons", "Ebony", "Rum"), imports=("Wheat", "Fruits", "Linen"),
         desc="Цитадель Железной Армады у подножия дымящегося конуса. Черный базальт стен и сорок четыре орудия на бастионах.",
         has_dead_version=True, is_major_shipyard=True,
+        coast_template="Avilia",
     ),
     IslandSpec(
         id="Ballena", ru_name="Сан-Ферро", region="Вулканическая Дуга", nation=3,
@@ -233,6 +243,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Chocolate", "Sugar", "Tobacco"), imports=("Silk", "Wood", "Wine"),
         desc="Главная арсенальная гавань Армады с литейными мастерскими и мощными линкорами на рейде.",
         has_dead_version=True, is_major_shipyard=True,
+        coast_template="Ballena",
     ),
     IslandSpec(
         id="sinistra", ru_name="Крепость Алого Креста", region="Вулканическая Дуга", nation=3,
@@ -242,6 +253,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Cinnamon", "Coffee", "Gold"), imports=("Wheat", "Cotton", "Wood"),
         desc="Юго-восточный форт-монастырь Армады, возведенный на отвесной скале над проливом Штормов.",
         has_dead_version=True,
+        coast_template="sinistra",
     ),
     IslandSpec(
         id="Caimano", ru_name="Порт-Базальт", region="Вулканическая Дуга", nation=3,
@@ -250,6 +262,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="volcano", island_radius=46, seed=304,
         exports=("Mahogany", "Tobacco", "Rum"), imports=("Silk", "Wine", "Fruits"),
         desc="Военная фактория Армады с узким скальным входом в бухту, удобным для обороны.",
+        coast_template="Caimano",
     ),
     IslandSpec(
         id="GR_Caldera", ru_name="Кальдера Железа", region="Вулканическая Дуга", nation=3,
@@ -258,6 +271,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="volcano", island_radius=50, seed=305,
         exports=("Gold", "Ebony", "Cinnamon"), imports=("Wheat", "Linen", "Fruits"),
         desc="Крайний юго-восточный оплот Железной Армады, охраняющий подступы к далеким рифам.",
+        coast_template="Ballena",
     ),
 
     # --- ЮГО-ЗАПАД: Туманный Пояс Братства Туманов (nation=1) ---
@@ -269,6 +283,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Rum", "Gold", "Spices"), imports=("Wood", "Wheat", "Linen"),
         desc="Сердце Братства Туманов. Скрытая за стеной скал вольная гавань, где правят Совет Лоцманов и кодекс капитанов.",
         is_major_shipyard=True,
+        coast_template="Gray Sails",
     ),
     IslandSpec(
         id="Shark Island", ru_name="Риф Вольных Парусов", region="Туманный Пояс", nation=1,
@@ -278,6 +293,7 @@ ISLANDS: list[IslandSpec] = [
         exports=("Tobacco", "Rum", "Silk"), imports=("Wheat", "Fruits", "Wood"),
         desc="Многоярусная пиратская бухта между двух зубцов скал. Здесь чинят самые быстрые шхуны и корветы архипелага.",
         is_major_shipyard=True,
+        coast_template="Shark Island",
     ),
     IslandSpec(
         id="GR_Blackreef", ru_name="Черная Лагуна", region="Туманный Пояс", nation=1,
@@ -286,6 +302,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="atoll", island_radius=46, seed=403,
         exports=("Chocolate", "Coffee", "Rum"), imports=("Linen", "Wine", "Cotton"),
         desc="Дальняя контрабандная база Братства на юго-западном краю карты, окруженная коварными банками.",
+        coast_template="Omory",
     ),
     IslandSpec(
         id="GR_Wreckbay", ru_name="Бухта Обломков", region="Туманный Пояс", nation=1,
@@ -294,6 +311,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="spire", island_radius=44, seed=404,
         exports=("Wood", "Mahogany", "Rum"), imports=("Wine", "Silk", "Spices"),
         desc="Скалистая стоянка охотников за кладами, построенная из корпусов старых галеонов.",
+        coast_template="d'Orange",
     ),
 
     # --- ЦЕНТР И СПОРНЫЕ ПРОЛИВЫ: Новые Вольные Города и Секретные Острова ---
@@ -304,6 +322,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="plateau", island_radius=48, seed=501,
         exports=("Silk", "Wine", "Coffee"), imports=("Gold", "Rum", "Wood"),
         desc="Нейтральный торговый порт на перекрестке всех четырех флотов, под протекторатом Лиги Маяков.",
+        coast_template="Avilia",
     ),
     IslandSpec(
         id="GR_Siren", ru_name="Остров Сирен", region="Сердце Предела", nation=1,
@@ -312,6 +331,7 @@ ISLANDS: list[IslandSpec] = [
         island_shape="crescent", island_radius=42, seed=502,
         exports=("Sandal", "Cinnamon", "Fruits"), imports=("Wheat", "Rum", "Weapons"),
         desc="Поющий ветрами остров на границе Армады и Братства, славящийся тайными аукционами карт.",
+        coast_template="Belflor",
     ),
 
     # --- 4 ТАЙНЫХ / НЕОБИТАЕМЫХ ОСТРОВА ЭКСПЕДИЦИЙ И ФИНАЛА (nation=-1) ---
@@ -329,6 +349,7 @@ ISLANDS: list[IslandSpec] = [
         x=190, y=975, fort_guns=0, fort_lvl=0, pop=40,
         city_id="", arch_style="ruins", layout_variant=0,
         island_shape="atoll", island_radius=36, seed=602,
+        coast_template="Emuno",
         exports=(), imports=(),
         desc="Пустынный коралловый атолл на краю Западного Разлома, где находят обломки древних каравелл.",
     ),

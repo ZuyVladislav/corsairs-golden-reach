@@ -815,5 +815,5 @@ def build_all_scratch_ships(target_game_dir: str) -> None:
 
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
-    target_dir = argv[0] if len(argv) > 0 else r"C:\Users\vlado\Desktop\Корсары\GoldenReach\Evidence\qa-poc\Game"
+    target_dir = argv[0] if len(argv) > 0 else str(Path(__file__).resolve().parent.parent / "Evidence" / "qa-poc" / "Game")
     build_all_scratch_ships(target_dir)
