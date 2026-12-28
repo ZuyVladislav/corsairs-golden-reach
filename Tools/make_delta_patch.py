@@ -73,6 +73,17 @@ if (Get-Process -Name ENGINE -ErrorAction SilentlyContinue) {
 }
 
 # Проверка минимальной версии базы (включая распознавание штатной v4.1 без паспорта)
+function Get-Sha256Hex([string]$path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $fs = [System.IO.File]::OpenRead($path)
+    try {
+        return ([System.BitConverter]::ToString($sha.ComputeHash($fs)) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $fs.Dispose()
+        $sha.Dispose()
+    }
+}
+
 function Parse-Ver([string]$s) {
     if ($s -match '(\d+)\.(\d+)(?:\.(\d+))?') {
         $p = if ($Matches[3]) { [int]$Matches[3] } else { 0 }
@@ -110,7 +121,7 @@ foreach ($prop in $mf.files_sha256.PSObject.Properties) {
     $src = Join-Path (Join-Path $patchFull 'patch_files') ($rel -replace '/', '\')
     $dst = Join-Path $gameDir ($rel -replace '/', '\')
     if (-not (Test-Path -LiteralPath $src)) { throw "В папке патча отсутствует файл: $rel" }
-    $srcSha = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash.ToLowerInvariant()
+    $srcSha = Get-Sha256Hex $src
     if ($srcSha -ne $expSha) { throw "Повреждён файл патча $rel (несовпадение SHA-256)." }
     $plan += [pscustomobject]@{ Src = $src; Dst = $dst; ExpSha = $expSha }
 }
@@ -119,7 +130,7 @@ foreach ($prop in $mf.root_files_sha256.PSObject.Properties) {
     $expSha = ([string]$prop.Value).ToLowerInvariant()
     $src = Join-Path $patchFull $nm
     if (-not (Test-Path -LiteralPath $src)) { throw "В папке патча отсутствует корневой файл: $nm" }
-    $srcSha = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash.ToLowerInvariant()
+    $srcSha = Get-Sha256Hex $src
     if ($srcSha -ne $expSha) { throw "Повреждён корневой файл $nm (несовпадение SHA-256)." }
     $dst = Join-Path $rootDir $nm
     # Если пользователь держит GitHub-имя GoldenReach_Launcher.exe вместо кириллического — обновляем и его
@@ -147,7 +158,7 @@ try {
         }
         $applied.Add([pscustomobject]@{ Dst = $item.Dst; Bak = $bakFile })
         Copy-Item -LiteralPath $item.Src -Destination $item.Dst -Force
-        $gotSha = (Get-FileHash -LiteralPath $item.Dst -Algorithm SHA256).Hash.ToLowerInvariant()
+        $gotSha = Get-Sha256Hex $item.Dst
         if ($gotSha -ne $item.ExpSha) { throw "Ошибка проверки SHA-256 после записи: $($item.Dst)" }
     }
     Remove-Item -LiteralPath $bakDir -Recurse -Force -ErrorAction SilentlyContinue
