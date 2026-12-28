@@ -198,11 +198,11 @@ def main() -> int:
 
     # Записываем паспорт версии
     (target / "golden_reach_version.json").write_text(
-        '{\n  "version": "v4.1.2",\n  "build": "Definitive Edition"\n}\n', encoding="utf-8"
+        '{\n  "version": "v4.1.3",\n  "build": "Definitive Edition"\n}\n', encoding="utf-8"
     )
 
     print(f"\n============================================================")
-    print(f"[BUILD] ГОТОВО! «Корсары II: Золотой Предел» v4.1.2 Definitive Edition собраны в {target}")
+    print(f"[BUILD] ГОТОВО! «Корсары II: Золотой Предел» v4.1.3 Definitive Edition собраны в {target}")
     print(f"[BUILD] Время полной сборки: {time.perf_counter() - t_all:.1f}s")
     print(f"============================================================")
     return 0

@@ -113,27 +113,55 @@ if ($null -eq $vMin -or $null -eq $vInst -or $vInst -lt $vMin) {
     throw "Неподходящая версия базы: определена $installedVer, а патч требует минимум $($mf.min_base_version)."
 }
 
-# План копирования с обязательной проверкой SHA-256 до и после копирования
+# Обязательная двусторонняя проверка полноты манифеста (files_sha256 + root_files_sha256)
+if ($null -eq $mf.files_sha256 -or $null -eq $mf.root_files_sha256) {
+    throw 'В patch_manifest.json отсутствует обязательный блок files_sha256 или root_files_sha256.'
+}
+$gameProps = @($mf.files_sha256.PSObject.Properties)
+$rootProps = @($mf.root_files_sha256.PSObject.Properties)
+if ($null -ne $mf.file_count -and [int]$mf.file_count -ne $gameProps.Count) {
+    throw "Несоответствие file_count ($($mf.file_count)) и числа записей files_sha256 ($($gameProps.Count))."
+}
+if ($null -ne $mf.root_files -and @($mf.root_files).Count -ne $rootProps.Count) {
+    throw "Несоответствие root_files и числа записей root_files_sha256."
+}
+if ($gameProps.Count -eq 0 -and $rootProps.Count -eq 0) {
+    throw 'В patch_manifest.json нет ни одной записи SHA-256.'
+}
+
+# Проверяем, что в patch_files нет неучтённых файлов, а все заявленные присутствуют
+$patchFilesDir = Join-Path $patchFull 'patch_files'
+$declaredGameSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 $plan = @()
-foreach ($prop in $mf.files_sha256.PSObject.Properties) {
-    $rel = $prop.Name
+foreach ($prop in $gameProps) {
+    $rel = ([string]$prop.Name) -replace '\\', '/'
     $expSha = ([string]$prop.Value).ToLowerInvariant()
-    $src = Join-Path (Join-Path $patchFull 'patch_files') ($rel -replace '/', '\')
+    if ($expSha -notmatch '^[0-9a-f]{64}$') { throw "Некорректный SHA-256 в манифесте для $rel" }
+    [void]$declaredGameSet.Add($rel)
+    $src = Join-Path $patchFilesDir ($rel -replace '/', '\')
     $dst = Join-Path $gameDir ($rel -replace '/', '\')
-    if (-not (Test-Path -LiteralPath $src)) { throw "В папке патча отсутствует файл: $rel" }
+    if (-not (Test-Path -LiteralPath $src)) { throw "В папке патча отсутствует заявленный файл: $rel" }
     $srcSha = Get-Sha256Hex $src
     if ($srcSha -ne $expSha) { throw "Повреждён файл патча $rel (несовпадение SHA-256)." }
     $plan += [pscustomobject]@{ Src = $src; Dst = $dst; ExpSha = $expSha }
 }
-foreach ($prop in $mf.root_files_sha256.PSObject.Properties) {
-    $nm = $prop.Name
+if (Test-Path -LiteralPath $patchFilesDir) {
+    foreach ($f in (Get-ChildItem -LiteralPath $patchFilesDir -Recurse -File)) {
+        $relActual = $f.FullName.Substring($patchFilesDir.Length).TrimStart('\', '/') -replace '\\', '/'
+        if (-not $declaredGameSet.Contains($relActual)) {
+            throw "В patch_files обнаружен неучтённый в манифесте файл: $relActual"
+        }
+    }
+}
+foreach ($prop in $rootProps) {
+    $nm = [string]$prop.Name
     $expSha = ([string]$prop.Value).ToLowerInvariant()
+    if ($expSha -notmatch '^[0-9a-f]{64}$') { throw "Некорректный SHA-256 в манифесте для $nm" }
     $src = Join-Path $patchFull $nm
-    if (-not (Test-Path -LiteralPath $src)) { throw "В папке патча отсутствует корневой файл: $nm" }
+    if (-not (Test-Path -LiteralPath $src)) { throw "В папке патча отсутствует заявленный корневой файл: $nm" }
     $srcSha = Get-Sha256Hex $src
     if ($srcSha -ne $expSha) { throw "Повреждён корневой файл $nm (несовпадение SHA-256)." }
     $dst = Join-Path $rootDir $nm
-    # Если пользователь держит GitHub-имя GoldenReach_Launcher.exe вместо кириллического — обновляем и его
     if ($nm -eq 'Золотой Предел.exe' -and -not (Test-Path -LiteralPath $dst) -and (Test-Path -LiteralPath (Join-Path $rootDir 'GoldenReach_Launcher.exe'))) {
         $dst = Join-Path $rootDir 'GoldenReach_Launcher.exe'
     }
@@ -216,6 +244,7 @@ if not defined TARGET (
     pause
     exit /b 1
 )
+set "TARGET=%TARGET:"=%"
 
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SRC%ApplyPatch.ps1" -PatchDir "%SRC%." -TargetInput "%TARGET%"
 if errorlevel 1 (
@@ -288,7 +317,7 @@ def main() -> int:
     ap.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     ap.add_argument("--out", type=Path, default=DEFAULT_PATCH)
     ap.add_argument("--min-base-version", default="v4.1")
-    ap.add_argument("--target-version", default="v4.1.2")
+    ap.add_argument("--target-version", default="v4.1.3")
     ap.add_argument("--save-manifest", action="store_true")
     ap.add_argument("--build-patch", action="store_true")
     args = ap.parse_args()

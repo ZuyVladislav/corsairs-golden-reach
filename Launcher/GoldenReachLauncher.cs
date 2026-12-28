@@ -17,10 +17,10 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Корсары II: Золотой Предел — Лаунчер")]
-[assembly: AssemblyDescription("Официальный лаунчер ремастера «Корсары II: Золотой Предел» (v4.1.2 — 4K Ultra HD & Gamepad)")]
+[assembly: AssemblyDescription("Официальный лаунчер ремастера «Корсары II: Золотой Предел» (v4.1.3 — 4K Ultra HD & Gamepad)")]
 [assembly: AssemblyProduct("Корсары II: Золотой Предел")]
-[assembly: AssemblyVersion("4.1.2.0")]
-[assembly: AssemblyFileVersion("4.1.2.0")]
+[assembly: AssemblyVersion("4.1.3.0")]
+[assembly: AssemblyFileVersion("4.1.3.0")]
 
 namespace GoldenReachLauncher
 {
@@ -84,7 +84,7 @@ namespace GoldenReachLauncher
 
     internal sealed class LauncherForm : Form
     {
-        private const string CurrentVersion = "v4.1.2";
+        private const string CurrentVersion = "v4.1.3";
         private const int BaseWidth = 780;
         private const int BaseHeight = 656;
         private const int WM_DPICHANGED = 0x02E0;
@@ -1183,7 +1183,7 @@ namespace GoldenReachLauncher
                         }
                     }
 
-                    // Сохраняем исходные байты для полного отката, если упадёт TrySaveLauncherIni
+                    // Сохраняем исходные байты для полного отката с явным протоколированием сбоя отката
                     byte[] origIniBytes = File.ReadAllBytes(iniPath);
                     byte[] origDgBytes = File.ReadAllBytes(dgPath);
                     bool configsWritten = false;
@@ -1195,13 +1195,18 @@ namespace GoldenReachLauncher
                         if (!TrySaveLauncherIni(out iniErr))
                             throw new IOException("Не удалось записать GoldenReach_Launcher.ini: " + iniErr);
                     }
-                    catch
+                    catch (Exception saveEx)
                     {
+                        var rbErrors = new List<string>();
                         if (configsWritten)
                         {
-                            try { File.WriteAllBytes(iniPath, origIniBytes); } catch { }
-                            try { File.WriteAllBytes(dgPath, origDgBytes); } catch { }
+                            try { File.WriteAllBytes(iniPath, origIniBytes); }
+                            catch (Exception e1) { rbErrors.Add("engine.ini: " + e1.Message); }
+                            try { File.WriteAllBytes(dgPath, origDgBytes); }
+                            catch (Exception e2) { rbErrors.Add("dgVoodoo.conf: " + e2.Message); }
                         }
+                        if (rbErrors.Count > 0)
+                            throw new IOException(saveEx.Message + " | Ошибка отката конфигов: " + string.Join("; ", rbErrors), saveEx);
                         throw;
                     }
 
@@ -1215,12 +1220,14 @@ namespace GoldenReachLauncher
                 }
                 catch (Exception ex)
                 {
+                    string extraRb = "";
                     if (movedReshadeFrom != null && movedReshadeTo != null && File.Exists(movedReshadeTo) && !File.Exists(movedReshadeFrom))
                     {
-                        try { File.Move(movedReshadeTo, movedReshadeFrom); } catch { }
+                        try { File.Move(movedReshadeTo, movedReshadeFrom); }
+                        catch (Exception rbEx) { extraRb = " | Ошибка отката ReShade: " + rbEx.Message; }
                     }
-                    SetStatus("Ошибка сохранения настроек: " + ex.Message, true);
-                    MessageBox.Show("Не удалось сохранить настройки:\n" + ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    SetStatus("Ошибка сохранения настроек: " + ex.Message + extraRb, true);
+                    MessageBox.Show("Не удалось сохранить настройки:\n" + ex.Message + extraRb, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return false;
                 }
                 finally
@@ -1503,11 +1510,13 @@ namespace GoldenReachLauncher
                     var plan = new List<Tuple<ZipArchiveEntry, string, bool, string>>(); // entry, dest, isSelf, expectedSha256
                     var expectedHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     var expectedRootHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    var seenGameKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var seenRootKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     long totalBytes = 0;
 
                     using (var archive = ZipFile.OpenRead(zipPath))
                     {
-                        // P0-04: patch_manifest.json ОБЯЗАТЕЛЕН; проверяем версию базы и контрольные суммы ДО записи!
+                        // P0-04: patch_manifest.json ОБЯЗАТЕЛЕН; двусторонняя проверка полноты files_sha256 и root_files_sha256!
                         var mfEntry = archive.GetEntry("patch_manifest.json");
                         if (mfEntry == null)
                             throw new InvalidOperationException("В архиве отсутствует обязательный patch_manifest.json — установка отменена.");
@@ -1527,17 +1536,19 @@ namespace GoldenReachLauncher
                                     ". Скачайте полную сборку Corsairs_GoldenReach_TestBuild.zip.");
 
                             var mHashBlock = Regex.Match(mfJson, "\"files_sha256\"\\s*:\\s*\\{([^}]*)\\}");
-                            if (mHashBlock.Success)
-                            {
-                                foreach (Match hm in Regex.Matches(mHashBlock.Groups[1].Value, "\"([^\"]+)\"\\s*:\\s*\"([0-9a-fA-F]{64})\""))
-                                    expectedHashes[hm.Groups[1].Value.Replace('\\', '/')] = hm.Groups[2].Value.ToLowerInvariant();
-                            }
+                            if (!mHashBlock.Success)
+                                throw new InvalidOperationException("В patch_manifest.json отсутствует обязательный блок files_sha256.");
+                            foreach (Match hm in Regex.Matches(mHashBlock.Groups[1].Value, "\"([^\"]+)\"\\s*:\\s*\"([0-9a-fA-F]{64})\""))
+                                expectedHashes[hm.Groups[1].Value.Replace('\\', '/')] = hm.Groups[2].Value.ToLowerInvariant();
+
                             var mRootBlock = Regex.Match(mfJson, "\"root_files_sha256\"\\s*:\\s*\\{([^}]*)\\}");
-                            if (mRootBlock.Success)
-                            {
-                                foreach (Match hm in Regex.Matches(mRootBlock.Groups[1].Value, "\"([^\"]+)\"\\s*:\\s*\"([0-9a-fA-F]{64})\""))
-                                    expectedRootHashes[hm.Groups[1].Value] = hm.Groups[2].Value.ToLowerInvariant();
-                            }
+                            if (!mRootBlock.Success)
+                                throw new InvalidOperationException("В patch_manifest.json отсутствует обязательный блок root_files_sha256.");
+                            foreach (Match hm in Regex.Matches(mRootBlock.Groups[1].Value, "\"([^\"]+)\"\\s*:\\s*\"([0-9a-fA-F]{64})\""))
+                                expectedRootHashes[hm.Groups[1].Value] = hm.Groups[2].Value.ToLowerInvariant();
+
+                            if (expectedHashes.Count == 0 && expectedRootHashes.Count == 0)
+                                throw new InvalidOperationException("В patch_manifest.json нет ни одной записи SHA-256.");
                         }
 
                         bool hasPatchPrefix = archive.Entries.Any(e => e.FullName.StartsWith("patch_files/", StringComparison.OrdinalIgnoreCase));
@@ -1563,10 +1574,14 @@ namespace GoldenReachLauncher
                                     string expHash;
                                     if (!expectedHashes.TryGetValue(sub, out expHash) || string.IsNullOrEmpty(expHash))
                                         throw new InvalidOperationException("В patch_manifest.json отсутствует SHA-256 для " + sub);
+                                    seenGameKeys.Add(sub);
                                     plan.Add(Tuple.Create(entry, dest, false, expHash));
                                 }
                                 else if (!rel.Contains("/") && AllowedRootPatchFiles.Contains(rel))
                                 {
+                                    string expRootHash;
+                                    if (!expectedRootHashes.TryGetValue(rel, out expRootHash) || string.IsNullOrEmpty(expRootHash))
+                                        throw new InvalidOperationException("В patch_manifest.json отсутствует SHA-256 для корневого файла " + rel);
                                     bool isLauncherExe = rel.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
                                     bool selfInRoot = IsPathInsideDir(selfExe, fullRoot);
                                     string dest = (isLauncherExe && selfInRoot)
@@ -1575,11 +1590,22 @@ namespace GoldenReachLauncher
                                     if (!IsPathInsideDir(dest, fullRoot))
                                         throw new InvalidOperationException("Путь выходит за пределы корневой папки: " + rel);
                                     bool isSelf = string.Equals(dest, selfExe, StringComparison.OrdinalIgnoreCase);
-                                    string expRootHash;
-                                    expectedRootHashes.TryGetValue(rel, out expRootHash);
+                                    seenRootKeys.Add(rel);
                                     plan.Add(Tuple.Create(entry, dest, isSelf, expRootHash));
                                 }
                             }
+                        }
+
+                        // Двусторонняя сверка полноты: КАЖДЫЙ заявленный в манифесте файл обязан быть в архиве!
+                        foreach (string reqKey in expectedHashes.Keys)
+                        {
+                            if (!seenGameKeys.Contains(reqKey))
+                                throw new InvalidOperationException("Архив патча неполон: отсутствует заявленный файл " + reqKey);
+                        }
+                        foreach (string reqRoot in expectedRootHashes.Keys)
+                        {
+                            if (!seenRootKeys.Contains(reqRoot))
+                                throw new InvalidOperationException("Архив патча неполон: отсутствует заявленный корневой файл " + reqRoot);
                         }
 
                         if (plan.Count == 0)
@@ -1712,7 +1738,7 @@ namespace GoldenReachLauncher
                 string json = await Task.Run(() =>
                 {
                     var req = (HttpWebRequest)WebRequest.Create(ReleasesApiUrl);
-                    req.UserAgent = "CorsairsGoldenReachLauncher/4.1.2";
+                    req.UserAgent = "CorsairsGoldenReachLauncher/4.1.3";
                     req.Timeout = 8000;
                     using (var resp = (HttpWebResponse)req.GetResponse())
                     using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
@@ -1846,7 +1872,7 @@ namespace GoldenReachLauncher
                 throw new InvalidOperationException("Atomic INI write failed: " + err);
             File.Delete(tmpIni);
 
-            return "LAUNCHER_V412_OK(ZipSlip=OK,SemVer=OK,SectionIni=OK,AtomicIni=OK)";
+            return "LAUNCHER_V413_OK(ZipSlip=OK,SemVer=OK,SectionIni=OK,AtomicIni=OK)";
         }
     }
 }

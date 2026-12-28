@@ -62,7 +62,7 @@ GARBAGE_NAMES = {
     "urla.url", "desktop.ini", "thumbs.db", "fnd4444.log", "goldenreach_launcher.ini",
 }
 STAGING_MARKER = ".goldenreach_staging_marker"
-RELEASE_VERSION = "v4.1.2"
+RELEASE_VERSION = "v4.1.3"
 
 
 def is_protected_name(stem_lower: str) -> bool:
@@ -385,7 +385,7 @@ README_TXT = """================================================================
      движка 2000 года); их можно в любой момент пропустить клавишей Esc или
      включить оконный режим 1600x900 в лаунчере.
 
-4. ЧТО НОВОГО В ЭТОЙ СБОРКЕ (v4.1.2 Definitive Edition):
+4. ЧТО НОВОГО В ЭТОЙ СБОРКЕ (v4.1.3 Definitive Edition):
    - Полная поддержка 4K Ultra HD 3D-рендера (3840x2160 с профилями 4x / 2x / без MSAA),
      режим 4K-ТВ с крупным 1280x720 интерфейсом, безопасный режим Авто и Per-Monitor DPI лаунчер.
    - Встроенная поддержка геймпадов (Xbox / XInput с вибрацией и валидные WinMM-контроллеры)

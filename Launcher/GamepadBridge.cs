@@ -48,12 +48,10 @@ namespace GoldenReachLauncher
 
         public bool IsNeutral()
         {
-            // Строго ниже мёртвой зоны правого стика (0.26) и левого стика (0.36), чтобы нейтральный кадр давал 0 движения
-            const float axisNeutral = 0.20f;
-            return Math.Abs(Lx) < axisNeutral &&
-                   Math.Abs(Ly) < axisNeutral &&
-                   Math.Abs(Rx) < axisNeutral &&
-                   Math.Abs(Ry) < axisNeutral &&
+            // Строгая радиальная проверка (< 0.20 < мёртвой зоны правого стика 0.26 и левого 0.36)
+            const float r2Max = 0.20f * 0.20f;
+            return (Lx * Lx + Ly * Ly) < r2Max &&
+                   (Rx * Rx + Ry * Ry) < r2Max &&
                    Lt < 0.25f &&
                    Rt < 0.25f &&
                    !A && !B && !X && !Y &&
@@ -982,7 +980,7 @@ namespace GoldenReachLauncher
                 dtSec = Math.Min(0.050f, (nowMs - _lastTickMs) / 1000f);
             _lastTickMs = nowMs;
 
-            // 1. Завершаем активные короткие импульсы
+            // 1. Завершаем активные короткие импульсы (удаляем только после подтверждённого KeyUp!)
             if (_pulseReleases.Count > 0)
             {
                 var toEnd = new List<ushort>();
@@ -990,8 +988,15 @@ namespace GoldenReachLauncher
                     if (nowMs >= kv.Value) toEnd.Add(kv.Key);
                 foreach (ushort vk in toEnd)
                 {
-                    _pulseReleases.Remove(vk);
-                    SetKeyHeld(vk, false);
+                    if (!_heldKeys.Contains(vk))
+                    {
+                        _pulseReleases.Remove(vk);
+                    }
+                    else if (TrackSend(_emitter.KeyUp(vk)))
+                    {
+                        _heldKeys.Remove(vk);
+                        _pulseReleases.Remove(vk);
+                    }
                 }
             }
 
@@ -1246,13 +1251,18 @@ namespace GoldenReachLauncher
 
         private void ReleaseGameplayKeysOnly()
         {
+            // Удаляем клавиши и кнопки мыши только после подтверждённого KeyUp / MouseUp (повторяется на следующем тике при отказе!)
             var copy = new List<ushort>(_heldKeys);
-            _heldKeys.Clear();
-            _pulseReleases.Clear();
             foreach (ushort vk in copy)
-                _emitter.KeyUp(vk);
-            if (_heldLmb) { _heldLmb = false; _emitter.MouseButton(false, false); }
-            if (_heldRmb) { _heldRmb = false; _emitter.MouseButton(true, false); }
+            {
+                if (TrackSend(_emitter.KeyUp(vk)))
+                {
+                    _heldKeys.Remove(vk);
+                    _pulseReleases.Remove(vk);
+                }
+            }
+            if (_heldLmb && TrackSend(_emitter.MouseButton(false, false))) _heldLmb = false;
+            if (_heldRmb && TrackSend(_emitter.MouseButton(true, false))) _heldRmb = false;
         }
 
         internal void ReleaseAllInputs()
@@ -1404,16 +1414,17 @@ namespace GoldenReachLauncher
                 if (mock.Events.Contains("KD:" + VK_3))
                     throw new InvalidOperationException("v4.1.2 REGRESSION: Early LT release leaked VK_3!");
 
-                // Тест 6c: Порог IsNeutral (0.20) строго ниже мёртвой зоны (0.26) -> 0.34 не считается нейтралью!
-                if (new GamepadSnapshot { Connected = true, Rx = 0.34f, Ry = 0.34f }.IsNeutral())
-                    throw new InvalidOperationException("v4.1.2 REGRESSION: Rx/Ry=0.34 treated as neutral!");
+                // Тест 6c: Радиальный порог IsNeutral (0.20) строго ниже мёртвой зоны (0.26) -> даже (0.19, 0.19) не нейтраль!
+                if (new GamepadSnapshot { Connected = true, Rx = 0.34f, Ry = 0.34f }.IsNeutral() ||
+                    new GamepadSnapshot { Connected = true, Rx = 0.19f, Ry = 0.19f }.IsNeutral())
+                    throw new InvalidOperationException("v4.1.3 REGRESSION: radial neutral threshold broken!");
                 bridge.ReleaseAllInputs();
 
                 // Тест 7: Проверка реального железа на этом ПК (фантом 0x0DB0:0x56D4 НЕ должен пройти!)
                 var liveHw = bridge.PollHardware(1200);
                 if (liveHw.Connected && liveHw.Backend == "WinMM" && liveHw.DeviceLabel.IndexOf("Microsoft", StringComparison.OrdinalIgnoreCase) >= 0)
                     throw new InvalidOperationException("LIVE P0-01 FAILED: phantom Microsoft joystick leaked on this PC!");
-                return "GAMEPAD_V412_OK(INPUT=" + Win32SendInputEmitter.StructSize + ",AntiPhantom=OK,LiveConnected=" + liveHw.Connected + ",DualSenseIdle=OK,EarlyBackRelease=OK,CtrlHold=OK,BoardingExitNoF1=OK,EarlyLtRelease=OK,NeutralStrict=OK)";
+                return "GAMEPAD_V413_OK(INPUT=" + Win32SendInputEmitter.StructSize + ",AntiPhantom=OK,LiveConnected=" + liveHw.Connected + ",DualSenseIdle=OK,EarlyBackRelease=OK,CtrlHold=OK,BoardingExitNoF1=OK,EarlyLtRelease=OK,RadialNeutral=OK)";
             }
         }
     }

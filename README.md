@@ -1,4 +1,4 @@
-# Корсары II: Золотой Предел (Corsairs: The Golden Reach) — v4.1.2 Definitive Edition
+# Корсары II: Золотой Предел (Corsairs: The Golden Reach) — v4.1.3 Definitive Edition
 
 Некоммерческий авторский мод и HD-ремастер на нативном движке **Storm 1.0 (`Sea Dogs 1.061`)**: новый 26-островной архипелаг, 4 новые морские державы (+ независимый путь Пятого Флага), 4 уникальных архитектурных стиля столиц без однообразных кирпичей, 30 сюжетных миссий, 24 побочных контракта, 5 концовок, 100% русская озвучка всех 175 активных персонажей, кинематографическое вступление AVI 1.0, поддержка **4K Ultra HD 3D-рендера (`3840×2160`)**, встроенное **управление с геймпада (Xbox / XInput • PlayStation / USB WinMM)**, широкоформатный интерфейс `1600×900` / `1280×720`, Per-Monitor DPI GUI-лаунчер и пресеты `ReShade 6.8.0`.
 
@@ -44,7 +44,7 @@
 
 ---
 
-## Ключевые особенности v4.1.2 Definitive Edition
+## Ключевые особенности v4.1.3 Definitive Edition
 
 ### 1. Мир, острова, 4K Ultra HD и 3D-графика
 - **26 островов** на перерисованной карте мира (`1200×900`, стабильный нативный `MAP.dll`) с проверенными нативными береговыми шаблонами (`coast_template`), откалиброванными картами глубин `.dlm` (`0..30`) и причалами без скрытых береговых отмелей.
@@ -120,5 +120,5 @@ python Tools/verify_story.py                                            # скв
 powershell -File Launcher/build_launcher.ps1                            # пересборка GUI-лаунчера Золотой Предел.exe
 python Tools/package_brother_build.py --cleanup-stage                   # сборка портативного архива (требуется базовый ISO)
 python Tools/make_delta_patch.py --from-zip <TestBuild.zip> --save-manifest  # эталонный манифест по финальному ZIP
-python Tools/make_delta_patch.py --from-zip <TestBuild.zip> --min-base-version v4.1 --target-version v4.1.2 --build-patch
+python Tools/make_delta_patch.py --from-zip <TestBuild.zip> --min-base-version v4.1 --target-version v4.1.3 --build-patch
 ```
