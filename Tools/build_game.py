@@ -179,10 +179,13 @@ def main() -> int:
         ui_cmd.append("--windowed")
     _run_step("18/20 Управление WASD, 1600x900 UI, патч таблиц и dgVoodoo2 (SystemHookFlags=gdi)", ui_cmd)
 
-    # 19. Портативный ReShade 6.8.0 (qUINT Bloom + CAS + цветокор, вкл/выкл по ScrollLock)
-    _run_step("19/20 Установка портативного ReShade 6.8.0 поверх dgVoodoo2", [
-        py, str(SCRIPT_DIR / "reshade_install.py"), str(target),
-    ])
+    # 19. Портативный ReShade 6.8.0 (опционально: при сборке из чистого GitHub-клона файлы скачиваются отдельно, см. THIRD_PARTY_LICENSES.md)
+    if (ROOT_DIR / "Assets" / "reshade" / "ReShade32.dll").is_file():
+        _run_step("19/20 Установка портативного ReShade 6.8.0 поверх dgVoodoo2", [
+            py, str(SCRIPT_DIR / "reshade_install.py"), str(target),
+        ])
+    else:
+        print("\n=== [19/20 ReShade пропущен: Assets/reshade/ReShade32.dll отсутствует (см. THIRD_PARTY_LICENSES.md)] ===", flush=True)
 
     # 20. Строгая сквозная статическая валидация
     (target / "RESOURCE" / "SAVES").mkdir(parents=True, exist_ok=True)
@@ -195,11 +198,11 @@ def main() -> int:
 
     # Записываем паспорт версии
     (target / "golden_reach_version.json").write_text(
-        '{\n  "version": "v4.1.1",\n  "build": "Definitive Edition"\n}\n', encoding="utf-8"
+        '{\n  "version": "v4.1.2",\n  "build": "Definitive Edition"\n}\n', encoding="utf-8"
     )
 
     print(f"\n============================================================")
-    print(f"[BUILD] ГОТОВО! «Корсары II: Золотой Предел» v4.1.1 Definitive Edition собраны в {target}")
+    print(f"[BUILD] ГОТОВО! «Корсары II: Золотой Предел» v4.1.2 Definitive Edition собраны в {target}")
     print(f"[BUILD] Время полной сборки: {time.perf_counter() - t_all:.1f}s")
     print(f"============================================================")
     return 0

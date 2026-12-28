@@ -1,11 +1,11 @@
 """Генератор компактного дельта-патча и эталонного манифеста релиза «Золотой Предел».
 
 Использование:
-  # 1. Сохранить эталонный манифест SHA-256 по финальному проверенному ZIP (или папке Game):
+  # 1. Сохранить эталонный манифест SHA-256 строго по финальному проверенному TestBuild.zip:
   python Tools/make_delta_patch.py --from-zip F:/Корсары/Corsairs_GoldenReach_TestBuild.zip --save-manifest
 
-  # 2. Собрать дельта-патч от предыдущего эталонного манифеста (строго требует существующий манифест):
-  python Tools/make_delta_patch.py --game F:/Корсары/GoldenReach/Game --min-base-version v4.1 --target-version v4.1.1 --build-patch --out F:/Корсары/Corsairs_GoldenReach_DeltaPatch.zip
+  # 2. Собрать дельта-патч от предыдущего эталонного манифеста (по финальному ZIP или папке Game):
+  python Tools/make_delta_patch.py --from-zip F:/Корсары/Corsairs_GoldenReach_TestBuild.zip --min-base-version v4.1 --target-version v4.1.2 --build-patch --out F:/Корсары/Corsairs_GoldenReach_DeltaPatch.zip
 """
 from __future__ import annotations
 
@@ -29,12 +29,153 @@ SKIP_NAMES = {
     "goldenreach_launcher.ini",
 }
 
-# Пользовательские конфиги графики, которые дельта-патч НЕ перезатирает поверх настроек игрока (P1-32)
 USER_CONFIG_REL_PATHS = {
     "engine.ini",
     "dgvoodoo.conf",
     "reshade.ini",
 }
+
+APPLY_PATCH_PS1 = r"""param(
+    [Parameter(Mandatory)] [string]$PatchDir,
+    [Parameter(Mandatory)] [string]$TargetInput
+)
+$ErrorActionPreference = 'Stop'
+
+$patchFull = [IO.Path]::GetFullPath($PatchDir)
+$manifestPath = Join-Path $patchFull 'patch_manifest.json'
+if (-not (Test-Path -LiteralPath $manifestPath)) {
+    throw 'Отсутствует обязательный patch_manifest.json — установка отменена.'
+}
+$mf = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+
+$cand = $TargetInput.Trim().Trim('"')
+if (Test-Path -LiteralPath (Join-Path $cand 'Game\ENGINE.exe')) {
+    $gameDir = [IO.Path]::GetFullPath((Join-Path $cand 'Game'))
+    $rootDir = [IO.Path]::GetFullPath($cand)
+} elseif (Test-Path -LiteralPath (Join-Path $cand 'ENGINE.exe')) {
+    $gameDir = [IO.Path]::GetFullPath($cand)
+    $rootDir = [IO.Path]::GetFullPath((Split-Path -Parent $gameDir))
+} else {
+    throw "Не найден ENGINE.exe по пути: $cand"
+}
+
+if ([string]::Equals($patchFull, $rootDir, [StringComparison]::OrdinalIgnoreCase) -or
+    [string]::Equals($patchFull, $gameDir, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Нельзя запускать патч, распакованный прямо поверх папки с игрой! Распакуйте его в отдельную временную папку.'
+}
+
+if (-not (Test-Path -LiteralPath (Join-Path $gameDir 'RESOURCE\DESC\gr_zlatokryl.def'))) {
+    throw "Папка $gameDir не является установленной сборкой Золотого Предела."
+}
+
+if (Get-Process -Name ENGINE -ErrorAction SilentlyContinue) {
+    throw 'Закройте игру (ENGINE.exe) перед установкой патча.'
+}
+
+# Проверка минимальной версии базы (включая распознавание штатной v4.1 без паспорта)
+function Parse-Ver([string]$s) {
+    if ($s -match '(\d+)\.(\d+)(?:\.(\d+))?') {
+        $p = if ($Matches[3]) { [int]$Matches[3] } else { 0 }
+        return [Version]::new([int]$Matches[1], [int]$Matches[2], $p)
+    }
+    return $null
+}
+
+$verFile = Join-Path $gameDir 'golden_reach_version.json'
+$installedVer = $null
+if (Test-Path -LiteralPath $verFile) {
+    $vj = Get-Content -LiteralPath $verFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $installedVer = [string]$vj.version
+} else {
+    $ctrl = Join-Path $gameDir 'RESOURCE\INI\controls.ini'
+    $dg = Join-Path $gameDir 'dgVoodoo.conf'
+    $hasF5 = (Test-Path -LiteralPath $ctrl) -and ((Get-Content -LiteralPath $ctrl -Raw) -like '*114,116*')
+    $has4k = (Test-Path -LiteralPath $dg) -and ((Get-Content -LiteralPath $dg -Raw) -like '*3840x2160@60*')
+    if ($hasF5 -and $has4k) { $installedVer = 'v4.1' }
+    elseif ($hasF5) { $installedVer = 'v4.0.1' }
+    else { $installedVer = 'v3.1' }
+}
+
+$vMin = Parse-Ver ([string]$mf.min_base_version)
+$vInst = Parse-Ver $installedVer
+if ($null -eq $vMin -or $null -eq $vInst -or $vInst -lt $vMin) {
+    throw "Неподходящая версия базы: определена $installedVer, а патч требует минимум $($mf.min_base_version)."
+}
+
+# План копирования с обязательной проверкой SHA-256 до и после копирования
+$plan = @()
+foreach ($prop in $mf.files_sha256.PSObject.Properties) {
+    $rel = $prop.Name
+    $expSha = ([string]$prop.Value).ToLowerInvariant()
+    $src = Join-Path (Join-Path $patchFull 'patch_files') ($rel -replace '/', '\')
+    $dst = Join-Path $gameDir ($rel -replace '/', '\')
+    if (-not (Test-Path -LiteralPath $src)) { throw "В папке патча отсутствует файл: $rel" }
+    $srcSha = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($srcSha -ne $expSha) { throw "Повреждён файл патча $rel (несовпадение SHA-256)." }
+    $plan += [pscustomobject]@{ Src = $src; Dst = $dst; ExpSha = $expSha }
+}
+foreach ($prop in $mf.root_files_sha256.PSObject.Properties) {
+    $nm = $prop.Name
+    $expSha = ([string]$prop.Value).ToLowerInvariant()
+    $src = Join-Path $patchFull $nm
+    if (-not (Test-Path -LiteralPath $src)) { throw "В папке патча отсутствует корневой файл: $nm" }
+    $srcSha = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($srcSha -ne $expSha) { throw "Повреждён корневой файл $nm (несовпадение SHA-256)." }
+    $dst = Join-Path $rootDir $nm
+    # Если пользователь держит GitHub-имя GoldenReach_Launcher.exe вместо кириллического — обновляем и его
+    if ($nm -eq 'Золотой Предел.exe' -and -not (Test-Path -LiteralPath $dst) -and (Test-Path -LiteralPath (Join-Path $rootDir 'GoldenReach_Launcher.exe'))) {
+        $dst = Join-Path $rootDir 'GoldenReach_Launcher.exe'
+    }
+    $plan += [pscustomobject]@{ Src = $src; Dst = $dst; ExpSha = $expSha }
+}
+if ($plan.Count -eq 0) { throw 'План обновления пуст — отмена.' }
+
+# Транзакционная установка с резервным копированием и полным откатом при любой ошибке
+$bakDir = Join-Path ([IO.Path]::GetTempPath()) ('gr_bat_bak_' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $bakDir -Force | Out-Null
+$applied = New-Object System.Collections.Generic.List[object]
+try {
+    $idx = 0
+    foreach ($item in $plan) {
+        $parent = Split-Path -Parent $item.Dst
+        if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+        $bakFile = $null
+        if (Test-Path -LiteralPath $item.Dst) {
+            $bakFile = Join-Path $bakDir ("$idx.bak")
+            Copy-Item -LiteralPath $item.Dst -Destination $bakFile -Force
+            $idx++
+        }
+        $applied.Add([pscustomobject]@{ Dst = $item.Dst; Bak = $bakFile })
+        Copy-Item -LiteralPath $item.Src -Destination $item.Dst -Force
+        $gotSha = (Get-FileHash -LiteralPath $item.Dst -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($gotSha -ne $item.ExpSha) { throw "Ошибка проверки SHA-256 после записи: $($item.Dst)" }
+    }
+    Remove-Item -LiteralPath $bakDir -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "[ГОТОВО] Обновление $($mf.target_version) установлено ($($plan.Count) файлов проверено по SHA-256)!"
+    exit 0
+} catch {
+    $errMsg = $_.Exception.Message
+    $rbErrors = @()
+    for ($i = $applied.Count - 1; $i -ge 0; $i--) {
+        $a = $applied[$i]
+        try {
+            if ($null -ne $a.Bak -and (Test-Path -LiteralPath $a.Bak)) {
+                Copy-Item -LiteralPath $a.Bak -Destination $a.Dst -Force
+            } elseif (Test-Path -LiteralPath $a.Dst) {
+                Remove-Item -LiteralPath $a.Dst -Force
+            }
+        } catch {
+            $rbErrors += "$($a.Dst): $($_.Exception.Message)"
+        }
+    }
+    if ($rbErrors.Count -eq 0) {
+        Remove-Item -LiteralPath $bakDir -Recurse -Force -ErrorAction SilentlyContinue
+        throw "$errMsg (все изменения отменены)."
+    } else {
+        throw "$errMsg | Ошибка отката: $($rbErrors -join '; '). Бэкапы сохранены в: $bakDir"
+    }
+}
+"""
 
 
 def build_apply_patch_bat(min_base: str, target_ver: str) -> str:
@@ -48,80 +189,31 @@ echo    КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ -- ДЕЛЬТА-ПАТЧ 
 echo ========================================================================
 echo.
 echo ВАЖНО:
-echo   - Этот патч предназначен только для базы версии не ниже {min_base}.
+echo   - Этот патч предназначен только для базы не ниже {min_base}.
 echo   - Распакуйте архив патча в ОТДЕЛЬНУЮ временную папку (не поверх игры!).
-echo   - Если у вас стоял лаунчер v4.0, обновляйте через этот BAT-файл.
+echo   - Установка проверяет версию базы, SHA-256 всех файлов и делает откат при сбое.
 echo.
 
 set "SRC=%~dp0"
 set "TARGET="
-if exist "%SRC%..\Game\ENGINE.exe" set "TARGET=%SRC%..\Game"
+if exist "%SRC%..\Game\ENGINE.exe" set "TARGET=%SRC%.."
 if not defined TARGET (
-    set /p "USERDIR=Введите путь к папке GoldenReach_TestBuild (где лежит папка Game): "
+    set /p "TARGET=Введите путь к папке GoldenReach_TestBuild (рядом с папкой Game): "
 )
-if defined USERDIR (
-    set "USERDIR=%USERDIR:"=%"
-    if exist "%USERDIR%\Game\ENGINE.exe" set "TARGET=%USERDIR%\Game"
-    if not defined TARGET if exist "%USERDIR%\ENGINE.exe" set "TARGET=%USERDIR%"
-)
-
 if not defined TARGET (
-    echo [ОШИБКА] Не найден ENGINE.exe по указанному пути!
+    echo [ОШИБКА] Путь не указан!
     pause
     exit /b 1
 )
 
-if /I "%SRC%Game"=="%TARGET%" (
-    echo [ОШИБКА] Нельзя запускать патч, распакованный прямо поверх папки с игрой!
-    echo Распакуйте архив патча в отдельную временную папку и запустите снова.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SRC%ApplyPatch.ps1" -PatchDir "%SRC%." -TargetInput "%TARGET%"
+if errorlevel 1 (
+    echo.
+    echo [ОШИБКА] Установка обновления не выполнена.
     pause
     exit /b 1
 )
-
-if not exist "%TARGET%\RESOURCE\DESC\gr_zlatokryl.def" (
-    echo [ОШИБКА] Папка "%TARGET%" не является установленной сборкой Золотого Предела!
-    pause
-    exit /b 1
-)
-
-if exist "%SRC%patch_files" (
-    echo Обновляю игровые файлы в "%TARGET%" ...
-    xcopy "%SRC%patch_files\*" "%TARGET%\" /E /Y /I /Q
-    if errorlevel 1 (
-        echo [ОШИБКА] Сбой копирования файлов патча. Убедитесь, что игра закрыта!
-        pause
-        exit /b 1
-    )
-)
-
-set "ROOT_DST=%TARGET%\.."
-if exist "%SRC%Золотой Предел.exe" (
-    copy /Y "%SRC%Золотой Предел.exe" "%ROOT_DST%\Золотой Предел.exe" >nul
-    if errorlevel 1 (
-        echo [ОШИБКА] Не удалось обновить Золотой Предел.exe. Закройте лаунчер и повторите!
-        pause
-        exit /b 1
-    )
-)
-if exist "%SRC%Настройки_Разрешения.bat" (
-    copy /Y "%SRC%Настройки_Разрешения.bat" "%ROOT_DST%\Настройки_Разрешения.bat" >nul
-    if errorlevel 1 (
-        echo [ОШИБКА] Не удалось обновить Настройки_Разрешения.bat!
-        pause
-        exit /b 1
-    )
-)
-if exist "%SRC%GraphicsSettings.ps1" (
-    copy /Y "%SRC%GraphicsSettings.ps1" "%ROOT_DST%\GraphicsSettings.ps1" >nul
-    if errorlevel 1 (
-        echo [ОШИБКА] Не удалось обновить GraphicsSettings.ps1!
-        pause
-        exit /b 1
-    )
-)
-
 echo.
-echo [ГОТОВО] Обновление {target_ver} успешно установлено! Запускайте Золотой Предел.exe.
 pause
 exit /b 0
 """
@@ -181,17 +273,17 @@ def scan_zip_manifest(zip_path: Path) -> dict[str, str]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--game", type=Path, default=DEFAULT_GAME)
-    ap.add_argument("--from-zip", type=Path, default=None, help="Снять эталонный манифест из финального TestBuild.zip")
+    ap.add_argument("--from-zip", type=Path, default=None, help="Использовать финальный TestBuild.zip (исключает расхождения сжатых текстур!)")
     ap.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     ap.add_argument("--out", type=Path, default=DEFAULT_PATCH)
     ap.add_argument("--min-base-version", default="v4.1")
-    ap.add_argument("--target-version", default="v4.1.1")
+    ap.add_argument("--target-version", default="v4.1.2")
     ap.add_argument("--save-manifest", action="store_true")
     ap.add_argument("--build-patch", action="store_true")
     args = ap.parse_args()
 
     if args.save_manifest and args.build_patch:
-        raise SystemExit("[ERROR] Нельзя совмещать --save-manifest и --build-patch в одном вызове (P1-30).")
+        raise SystemExit("[ERROR] Нельзя совмещать --save-manifest и --build-patch в одном вызове.")
 
     if args.save_manifest:
         if args.from_zip is not None:
@@ -211,22 +303,39 @@ def main() -> int:
         if not args.manifest.is_file():
             raise SystemExit(f"[ERROR] Не найден эталонный манифест предыдущей базы: {args.manifest}")
         old = json.loads(args.manifest.read_text("utf-8"))
-        cur = scan_game_manifest(args.game)
 
-        # Исключаем пользовательские графические конфиги, чтобы не сбрасывать настройки игрока (P1-32)
-        # И не включаем оптимизированные текстуры, если они не менялись в исходнике по имени/содержимому
-        changed_game = [
-            rel for rel, h in cur.items()
-            if old.get(rel) != h and rel.lower() not in USER_CONFIG_REL_PATHS
-        ]
-        # Учитываем также обязательные корневые файлы (лаунчер и скрипты графики)
-        root_files = [
-            ("Золотой Предел.exe", ROOT_DIR / "Золотой Предел.exe"),
-            ("Настройки_Разрешения.bat", ROOT_DIR / "Настройки_Разрешения.bat"),
-            ("GraphicsSettings.ps1", ROOT_DIR / "GraphicsSettings.ps1"),
-        ]
-        present_root = [(nm, p) for nm, p in root_files if p.is_file()]
-        if not changed_game and not present_root:
+        # Считываем новые файлы из финального ZIP (предпочтительно — 0 ложных срабатываний на сжатых текстурах!) или из Game
+        game_bytes: dict[str, bytes] = {}
+        root_bytes: dict[str, bytes] = {}
+        if args.from_zip is not None:
+            if not args.from_zip.is_file():
+                raise SystemExit(f"[ERROR] ZIP не найден: {args.from_zip}")
+            cur = scan_zip_manifest(args.from_zip)
+            changed_game = [
+                rel for rel, h in cur.items()
+                if old.get(rel) != h and rel.lower() not in USER_CONFIG_REL_PATHS
+            ]
+            with zipfile.ZipFile(args.from_zip, "r") as zsrc:
+                for rel in changed_game:
+                    game_bytes[rel] = zsrc.read(f"GoldenReach_TestBuild/Game/{rel}")
+                for rnm in ("Золотой Предел.exe", "Настройки_Разрешения.bat", "GraphicsSettings.ps1", "КАК_ИГРАТЬ.txt"):
+                    arc = f"GoldenReach_TestBuild/{rnm}"
+                    if arc in zsrc.namelist():
+                        root_bytes[rnm] = zsrc.read(arc)
+        else:
+            cur = scan_game_manifest(args.game)
+            changed_game = [
+                rel for rel, h in cur.items()
+                if old.get(rel) != h and rel.lower() not in USER_CONFIG_REL_PATHS
+            ]
+            for rel in changed_game:
+                game_bytes[rel] = (args.game / rel).read_bytes()
+            for rnm in ("Золотой Предел.exe", "Настройки_Разрешения.bat", "GraphicsSettings.ps1"):
+                rp = ROOT_DIR / rnm
+                if rp.is_file():
+                    root_bytes[rnm] = rp.read_bytes()
+
+        if not changed_game and not root_bytes:
             raise SystemExit("[ERROR] Нет изменений для сборки дельта-патча.")
 
         if args.out.exists():
@@ -236,21 +345,23 @@ def main() -> int:
             "target_version": args.target_version,
             "min_base_version": args.min_base_version,
             "file_count": len(changed_game),
-            "root_files": [nm for nm, _ in present_root],
+            "root_files": sorted(root_bytes.keys()),
             "files_sha256": {rel: cur[rel] for rel in changed_game},
+            "root_files_sha256": {nm: _sha256_bytes(data) for nm, data in sorted(root_bytes.items())},
         }
         bat_text = build_apply_patch_bat(args.min_base_version, args.target_version)
 
         with zipfile.ZipFile(args.out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as zf:
             zf.writestr("patch_manifest.json", json.dumps(patch_meta, indent=2, ensure_ascii=False).encode("utf-8"))
             zf.writestr("Применить_Патч.bat", bat_text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
-            for nm, p in present_root:
-                zf.write(p, nm)
+            zf.writestr("ApplyPatch.ps1", b"\xef\xbb\xbf" + APPLY_PATCH_PS1.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+            for nm, data in sorted(root_bytes.items()):
+                zf.writestr(nm, data)
             for rel in changed_game:
-                zf.write(args.game / rel, f"patch_files/{rel}")
+                zf.writestr(f"patch_files/{rel}", game_bytes[rel])
 
         mb = args.out.stat().st_size / (1024 * 1024)
-        print(f"[DELTA_OK] {args.out} | Game files: {len(changed_game)} | Root files: {len(present_root)} | Size: {mb:.2f} MB")
+        print(f"[DELTA_OK] {args.out} | Game files: {len(changed_game)} | Root files: {len(root_bytes)} | Size: {mb:.2f} MB")
         return 0
 
     ap.print_help()

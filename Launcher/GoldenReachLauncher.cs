@@ -17,10 +17,10 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Корсары II: Золотой Предел — Лаунчер")]
-[assembly: AssemblyDescription("Официальный лаунчер ремастера «Корсары II: Золотой Предел» (v4.1.1 — 4K Ultra HD & Gamepad)")]
+[assembly: AssemblyDescription("Официальный лаунчер ремастера «Корсары II: Золотой Предел» (v4.1.2 — 4K Ultra HD & Gamepad)")]
 [assembly: AssemblyProduct("Корсары II: Золотой Предел")]
-[assembly: AssemblyVersion("4.1.1.0")]
-[assembly: AssemblyFileVersion("4.1.1.0")]
+[assembly: AssemblyVersion("4.1.2.0")]
+[assembly: AssemblyFileVersion("4.1.2.0")]
 
 namespace GoldenReachLauncher
 {
@@ -84,7 +84,7 @@ namespace GoldenReachLauncher
 
     internal sealed class LauncherForm : Form
     {
-        private const string CurrentVersion = "v4.1.1";
+        private const string CurrentVersion = "v4.1.2";
         private const int BaseWidth = 780;
         private const int BaseHeight = 656;
         private const int WM_DPICHANGED = 0x02E0;
@@ -953,6 +953,7 @@ namespace GoldenReachLauncher
 
                     int matched = -1;
                     if (string.Equals(dxRes, "max", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(dxVram, "1024", StringComparison.OrdinalIgnoreCase) &&
                         (string.Equals(dxAa, "4x", StringComparison.OrdinalIgnoreCase) || string.Equals(dxAa, "8x", StringComparison.OrdinalIgnoreCase)))
                     {
                         matched = 0;
@@ -962,7 +963,8 @@ namespace GoldenReachLauncher
                         for (int i = 1; i < _render3DPresets.Length; i++)
                         {
                             if (string.Equals(_render3DPresets[i].Item2, dxRes, StringComparison.OrdinalIgnoreCase) &&
-                                string.Equals(_render3DPresets[i].Item3, dxAa, StringComparison.OrdinalIgnoreCase))
+                                string.Equals(_render3DPresets[i].Item3, dxAa, StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(_render3DPresets[i].Item4, dxVram, StringComparison.OrdinalIgnoreCase))
                             {
                                 matched = i;
                                 break;
@@ -1181,11 +1183,27 @@ namespace GoldenReachLauncher
                         }
                     }
 
-                    WriteTwoConfigsTransactional(iniPath, dgPath, ini, dg);
-
-                    string iniErr;
-                    if (!TrySaveLauncherIni(out iniErr))
-                        throw new IOException("Не удалось записать GoldenReach_Launcher.ini: " + iniErr);
+                    // Сохраняем исходные байты для полного отката, если упадёт TrySaveLauncherIni
+                    byte[] origIniBytes = File.ReadAllBytes(iniPath);
+                    byte[] origDgBytes = File.ReadAllBytes(dgPath);
+                    bool configsWritten = false;
+                    try
+                    {
+                        WriteTwoConfigsTransactional(iniPath, dgPath, ini, dg);
+                        configsWritten = true;
+                        string iniErr;
+                        if (!TrySaveLauncherIni(out iniErr))
+                            throw new IOException("Не удалось записать GoldenReach_Launcher.ini: " + iniErr);
+                    }
+                    catch
+                    {
+                        if (configsWritten)
+                        {
+                            try { File.WriteAllBytes(iniPath, origIniBytes); } catch { }
+                            try { File.WriteAllBytes(dgPath, origDgBytes); } catch { }
+                        }
+                        throw;
+                    }
 
                     _settingsDirty = false;
                     string msg = string.Format("Сохранено: UI {0}x{1}, 3D {2} (MSAA: {3}), {4}, ReShade: {5}.",
@@ -1372,7 +1390,7 @@ namespace GoldenReachLauncher
             using (Process.Start("explorer.exe", "\"" + saves + "\"")) { }
         }
 
-        private static string DetectInstalledGameVersion(string gameDir)
+        internal static string DetectInstalledGameVersion(string gameDir)
         {
             string verFile = Path.Combine(gameDir, "golden_reach_version.json");
             if (File.Exists(verFile))
@@ -1385,11 +1403,19 @@ namespace GoldenReachLauncher
                 }
                 catch { }
             }
-            // Проверяем реальные маркеры мода (а не просто logo1.avi, который есть и в оригинальной Sea Dogs 2000!)
+            // Проверяем реальные маркеры мода (отклоняем чистую Sea Dogs 2000!)
             string shipsIdf = Path.Combine(gameDir, "RESOURCE", "WORLDS", "Ships.idf");
             string zlatokryl = Path.Combine(gameDir, "RESOURCE", "DESC", "gr_zlatokryl.def");
             if (!File.Exists(shipsIdf) || !File.Exists(zlatokryl))
                 return null;
+
+            // Распознавание штатных релизов v4.0.1 и v4.1 (вышедших до введения golden_reach_version.json)
+            string ctrlPath = Path.Combine(gameDir, "RESOURCE", "INI", "controls.ini");
+            string dgPath = Path.Combine(gameDir, "dgVoodoo.conf");
+            bool hasF5 = File.Exists(ctrlPath) && ReadLatin1(ctrlPath).Contains("114,116");
+            bool has4k = File.Exists(dgPath) && ReadLatin1(dgPath).Contains("3840x2160@60");
+            if (hasF5 && has4k) return "v4.1";
+            if (hasF5) return "v4.0.1";
             return "v3.1+";
         }
 
@@ -1476,40 +1502,41 @@ namespace GoldenReachLauncher
 
                     var plan = new List<Tuple<ZipArchiveEntry, string, bool, string>>(); // entry, dest, isSelf, expectedSha256
                     var expectedHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    var expectedRootHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     long totalBytes = 0;
 
                     using (var archive = ZipFile.OpenRead(zipPath))
                     {
-                        // P0-04: Проверяем patch_manifest.json и совместимость версии базы ДО записи хоть 1 байта!
+                        // P0-04: patch_manifest.json ОБЯЗАТЕЛЕН; проверяем версию базы и контрольные суммы ДО записи!
                         var mfEntry = archive.GetEntry("patch_manifest.json");
-                        if (mfEntry != null)
+                        if (mfEntry == null)
+                            throw new InvalidOperationException("В архиве отсутствует обязательный patch_manifest.json — установка отменена.");
+
+                        using (var sr = new StreamReader(mfEntry.Open(), Encoding.UTF8))
                         {
-                            using (var sr = new StreamReader(mfEntry.Open(), Encoding.UTF8))
+                            string mfJson = sr.ReadToEnd();
+                            var mMin = Regex.Match(mfJson, "\"min_base_version\"\\s*:\\s*\"([^\"]+)\"");
+                            if (!mMin.Success)
+                                throw new InvalidOperationException("В patch_manifest.json не указана min_base_version.");
+                            Version vMin = ParseSemver(mMin.Groups[1].Value);
+                            Version vInst = ParseSemver(installedVer);
+                            if (vMin == null || vInst == null || vInst < vMin)
+                                throw new InvalidOperationException(
+                                    "Неподходящая версия базы: определена " + (installedVer ?? "неизвестно") +
+                                    ", а патч требует минимум " + mMin.Groups[1].Value +
+                                    ". Скачайте полную сборку Corsairs_GoldenReach_TestBuild.zip.");
+
+                            var mHashBlock = Regex.Match(mfJson, "\"files_sha256\"\\s*:\\s*\\{([^}]*)\\}");
+                            if (mHashBlock.Success)
                             {
-                                string mfJson = sr.ReadToEnd();
-                                var mMin = Regex.Match(mfJson, "\"min_base_version\"\\s*:\\s*\"([^\"]+)\"");
-                                if (mMin.Success)
-                                {
-                                    Version vMin = ParseSemver(mMin.Groups[1].Value);
-                                    Version vInst = ParseSemver(installedVer);
-                                    if (vMin != null)
-                                    {
-                                        if (vInst == null)
-                                            throw new InvalidOperationException(
-                                                "Этот дельта-патч требует установленную базу не ниже " + mMin.Groups[1].Value +
-                                                " (файл golden_reach_version.json не найден). Скачайте полный архив или накопительный патч.");
-                                        if (vInst < vMin)
-                                            throw new InvalidOperationException(
-                                                "Неподходящая версия базы: установлена " + installedVer +
-                                                ", а патч требует минимум " + mMin.Groups[1].Value + ".");
-                                    }
-                                }
-                                var mHashBlock = Regex.Match(mfJson, "\"files_sha256\"\\s*:\\s*\\{([^}]*)\\}");
-                                if (mHashBlock.Success)
-                                {
-                                    foreach (Match hm in Regex.Matches(mHashBlock.Groups[1].Value, "\"([^\"]+)\"\\s*:\\s*\"([0-9a-fA-F]{64})\""))
-                                        expectedHashes[hm.Groups[1].Value.Replace('\\', '/')] = hm.Groups[2].Value.ToLowerInvariant();
-                                }
+                                foreach (Match hm in Regex.Matches(mHashBlock.Groups[1].Value, "\"([^\"]+)\"\\s*:\\s*\"([0-9a-fA-F]{64})\""))
+                                    expectedHashes[hm.Groups[1].Value.Replace('\\', '/')] = hm.Groups[2].Value.ToLowerInvariant();
+                            }
+                            var mRootBlock = Regex.Match(mfJson, "\"root_files_sha256\"\\s*:\\s*\\{([^}]*)\\}");
+                            if (mRootBlock.Success)
+                            {
+                                foreach (Match hm in Regex.Matches(mRootBlock.Groups[1].Value, "\"([^\"]+)\"\\s*:\\s*\"([0-9a-fA-F]{64})\""))
+                                    expectedRootHashes[hm.Groups[1].Value] = hm.Groups[2].Value.ToLowerInvariant();
                             }
                         }
 
@@ -1534,13 +1561,12 @@ namespace GoldenReachLauncher
                                     if (!IsPathInsideDir(dest, fullGame))
                                         throw new InvalidOperationException("Путь выходит за пределы папки Game: " + rel);
                                     string expHash;
-                                    expectedHashes.TryGetValue(sub, out expHash);
+                                    if (!expectedHashes.TryGetValue(sub, out expHash) || string.IsNullOrEmpty(expHash))
+                                        throw new InvalidOperationException("В patch_manifest.json отсутствует SHA-256 для " + sub);
                                     plan.Add(Tuple.Create(entry, dest, false, expHash));
                                 }
                                 else if (!rel.Contains("/") && AllowedRootPatchFiles.Contains(rel))
                                 {
-                                    // P1-33: если это EXE лаунчера, а текущий процесс запущен из той же папки под другим именем
-                                    // (например GoldenReach_Launcher.exe с GitHub), обновляем текущий исполняемый файл!
                                     bool isLauncherExe = rel.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
                                     bool selfInRoot = IsPathInsideDir(selfExe, fullRoot);
                                     string dest = (isLauncherExe && selfInRoot)
@@ -1549,16 +1575,10 @@ namespace GoldenReachLauncher
                                     if (!IsPathInsideDir(dest, fullRoot))
                                         throw new InvalidOperationException("Путь выходит за пределы корневой папки: " + rel);
                                     bool isSelf = string.Equals(dest, selfExe, StringComparison.OrdinalIgnoreCase);
-                                    plan.Add(Tuple.Create(entry, dest, isSelf, (string)null));
+                                    string expRootHash;
+                                    expectedRootHashes.TryGetValue(rel, out expRootHash);
+                                    plan.Add(Tuple.Create(entry, dest, isSelf, expRootHash));
                                 }
-                            }
-                            else if (rel.StartsWith("RESOURCE/", StringComparison.OrdinalIgnoreCase) ||
-                                     rel.StartsWith("MODULES/", StringComparison.OrdinalIgnoreCase))
-                            {
-                                string dest = Path.GetFullPath(Path.Combine(fullGame, rel.Replace('/', Path.DirectorySeparatorChar)));
-                                if (!IsPathInsideDir(dest, fullGame))
-                                    throw new InvalidOperationException("Путь выходит за пределы папки Game: " + rel);
-                                plan.Add(Tuple.Create(entry, dest, false, (string)null));
                             }
                         }
 
@@ -1591,6 +1611,12 @@ namespace GoldenReachLauncher
                                     File.Move(dest, oldPath);
                                     backups.Add(Tuple.Create(dest, oldPath, true));
                                     entry.ExtractToFile(dest, true);
+                                    if (!string.IsNullOrEmpty(expHash))
+                                    {
+                                        string gotHash = ComputeSha256(dest);
+                                        if (!string.Equals(gotHash, expHash, StringComparison.OrdinalIgnoreCase))
+                                            throw new InvalidOperationException("Контрольная сумма SHA-256 не совпала для лаунчера.");
+                                    }
                                     launcherUpdated = true;
                                 }
                                 else
@@ -1686,7 +1712,7 @@ namespace GoldenReachLauncher
                 string json = await Task.Run(() =>
                 {
                     var req = (HttpWebRequest)WebRequest.Create(ReleasesApiUrl);
-                    req.UserAgent = "CorsairsGoldenReachLauncher/4.1.1";
+                    req.UserAgent = "CorsairsGoldenReachLauncher/4.1.2";
                     req.Timeout = 8000;
                     using (var resp = (HttpWebResponse)req.GetResponse())
                     using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
@@ -1820,7 +1846,7 @@ namespace GoldenReachLauncher
                 throw new InvalidOperationException("Atomic INI write failed: " + err);
             File.Delete(tmpIni);
 
-            return "LAUNCHER_V411_OK(ZipSlip=OK,SemVer=OK,SectionIni=OK,AtomicIni=OK)";
+            return "LAUNCHER_V412_OK(ZipSlip=OK,SemVer=OK,SectionIni=OK,AtomicIni=OK)";
         }
     }
 }

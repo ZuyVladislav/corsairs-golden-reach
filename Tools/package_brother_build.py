@@ -62,7 +62,7 @@ GARBAGE_NAMES = {
     "urla.url", "desktop.ini", "thumbs.db", "fnd4444.log", "goldenreach_launcher.ini",
 }
 STAGING_MARKER = ".goldenreach_staging_marker"
-RELEASE_VERSION = "v4.1.1"
+RELEASE_VERSION = "v4.1.2"
 
 
 def is_protected_name(stem_lower: str) -> bool:
@@ -385,7 +385,7 @@ README_TXT = """================================================================
      движка 2000 года); их можно в любой момент пропустить клавишей Esc или
      включить оконный режим 1600x900 в лаунчере.
 
-4. ЧТО НОВОГО В ЭТОЙ СБОРКЕ (v4.1.1 Definitive Edition):
+4. ЧТО НОВОГО В ЭТОЙ СБОРКЕ (v4.1.2 Definitive Edition):
    - Полная поддержка 4K Ultra HD 3D-рендера (3840x2160 с профилями 4x / 2x / без MSAA),
      режим 4K-ТВ с крупным 1280x720 интерфейсом, безопасный режим Авто и Per-Monitor DPI лаунчер.
    - Встроенная поддержка геймпадов (Xbox / XInput с вибрацией и валидные WinMM-контроллеры)
@@ -419,27 +419,32 @@ README_TXT = """================================================================
 """
 
 
-def _validate_staging_dir(path: Path) -> Path:
-    """Защита от случайного удаления произвольной папки через --staging (P0-07)."""
+def _validate_staging_dir(path: Path, *, allow_new: bool = False) -> Path:
+    """Строгая защита от случайного удаления или изменения произвольной папки через --staging (P0-07)."""
+    import tempfile
     resolved = path.resolve()
-    forbidden = {ROOT.resolve(), SOURCE_GAME.resolve(), PROJECT_PARENT.resolve(), resolved.anchor}
-    if str(resolved) in forbidden or resolved in forbidden:
+    allowed_parents = (PROJECT_PARENT.resolve(), Path(tempfile.gettempdir()).resolve())
+    if not any(resolved.parent == ap or ap in resolved.parents for ap in allowed_parents):
+        raise ValueError(f"Staging {resolved} должен находиться внутри {PROJECT_PARENT} или системного TEMP!")
+    forbidden = {ROOT.resolve(), SOURCE_GAME.resolve(), PROJECT_PARENT.resolve(), Path(resolved.anchor)}
+    if resolved in forbidden:
         raise ValueError(f"Запрещено использовать {resolved} как staging!")
     if (resolved / ".git").exists() or (resolved / "ENGINE.exe").exists():
-        raise ValueError(f"Папка {resolved} похожа на репозиторий или игру — удаление запрещено!")
+        raise ValueError(f"Папка {resolved} похожа на репозиторий или игру — доступ запрещён!")
     if resolved.exists():
-        has_marker = (resolved / STAGING_MARKER).is_file()
-        is_default = (resolved == DEFAULT_STAGING.resolve())
-        if not has_marker and not is_default and any(resolved.iterdir()):
-            raise ValueError(
-                f"Папка {resolved} не пуста и не содержит служебный маркер {STAGING_MARKER} — отказ от очистки!"
-            )
+        if not (resolved / STAGING_MARKER).is_file():
+            if any(resolved.iterdir()):
+                raise ValueError(
+                    f"Папка {resolved} не пуста и не содержит служебный маркер {STAGING_MARKER} — отказ!"
+                )
+    elif not allow_new:
+        raise FileNotFoundError(f"Папка staging не найдена: {resolved}")
     return resolved
 
 
 def _safe_rmtree(path: Path) -> None:
-    """Удаляет проверенную staging-папку на Windows (только после _validate_staging_dir!)."""
-    resolved = _validate_staging_dir(path)
+    """Удаляет проверенную staging-папку на Windows (только с маркером STAGING_MARKER!)."""
+    resolved = _validate_staging_dir(path, allow_new=True)
     def _onexc(func, p, _exc):
         try:
             os.chmod(p, stat.S_IWRITE)
@@ -451,7 +456,7 @@ def _safe_rmtree(path: Path) -> None:
 
 
 def build_stage(staging_dir: Path) -> Path:
-    staging_dir = _validate_staging_dir(staging_dir)
+    staging_dir = _validate_staging_dir(staging_dir, allow_new=True)
     build_root = staging_dir / "GoldenReach_TestBuild"
     _safe_rmtree(staging_dir)
     build_root.mkdir(parents=True, exist_ok=True)
@@ -514,6 +519,7 @@ def build_stage(staging_dir: Path) -> Path:
 
 
 def pack_zip(staging_dir: Path, zip_path: Path) -> None:
+    staging_dir = _validate_staging_dir(staging_dir, allow_new=False)
     build_root = staging_dir / "GoldenReach_TestBuild"
     if not build_root.is_dir():
         raise FileNotFoundError(f"Папка staging не найдена: {build_root}")

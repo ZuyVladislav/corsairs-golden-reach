@@ -48,13 +48,14 @@ namespace GoldenReachLauncher
 
         public bool IsNeutral()
         {
-            const float axisNeutral = 0.35f;
+            // Строго ниже мёртвой зоны правого стика (0.26) и левого стика (0.36), чтобы нейтральный кадр давал 0 движения
+            const float axisNeutral = 0.20f;
             return Math.Abs(Lx) < axisNeutral &&
                    Math.Abs(Ly) < axisNeutral &&
                    Math.Abs(Rx) < axisNeutral &&
                    Math.Abs(Ry) < axisNeutral &&
-                   Lt < 0.35f &&
-                   Rt < 0.35f &&
+                   Lt < 0.25f &&
+                   Rt < 0.25f &&
                    !A && !B && !X && !Y &&
                    !LB && !RB && !Back && !Start &&
                    !L3 && !R3 &&
@@ -483,21 +484,23 @@ namespace GoldenReachLauncher
             _thread.Start();
         }
 
-        public void Stop()
+        public bool Stop()
         {
             _stopRequested = true;
+            bool stopped = true;
             if (_thread != null && _thread.IsAlive)
             {
-                // Даём потоку до 1.5с спокойно очистить все нажатия и вибрацию в своём finally
-                try { _thread.Join(1500); } catch { }
+                try { stopped = _thread.Join(1500); } catch { stopped = false; }
             }
-            _thread = null;
+            if (stopped) _thread = null;
+            return stopped;
         }
 
         public void Dispose()
         {
-            Stop();
-            if (_xinputModule != IntPtr.Zero)
+            bool stopped = Stop();
+            // Безопасно освобождаем XInput DLL только когда фоновый поток гарантированно завершён
+            if (stopped && _xinputModule != IntPtr.Zero)
             {
                 try { FreeLibrary(_xinputModule); } catch { }
                 _xinputModule = IntPtr.Zero;
@@ -966,6 +969,10 @@ namespace GoldenReachLauncher
             if (!s.RB) _suppressedAfterCombo.Remove("RB");
             if (!s.Start) _suppressedAfterCombo.Remove("Start");
             if (s.Rt <= 0.35f) _suppressedAfterCombo.Remove("RT");
+            if (!s.DUp) _suppressedAfterCombo.Remove("DUp");
+            if (!s.DDown) _suppressedAfterCombo.Remove("DDown");
+            if (!s.DLeft) _suppressedAfterCombo.Remove("DLeft");
+            if (!s.DRight) _suppressedAfterCombo.Remove("DRight");
         }
 
         internal void ProcessSnapshot(GamepadSnapshot s, long nowMs)
@@ -989,6 +996,10 @@ namespace GoldenReachLauncher
             }
 
             ClearReleasedSuppressions(s);
+
+            // Инициализируем флаг комбо ДО переключения режима Абордажа, чтобы выход из Абордажа не сбрасывал _backComboUsed!
+            if (s.Back && !_prevBack)
+                _backComboUsed = false;
 
             // 2. Переключение «Обычный режим <-> Абордаж» по Back + Start
             if (s.Back && s.Start && !_prevComboStart)
@@ -1058,10 +1069,18 @@ namespace GoldenReachLauncher
             bool dpadAny = s.DUp || s.DDown || s.DLeft || s.DRight;
 
             // Крестовина: обычная = 1 Ядра, 2 Картечь, 3 Книппели, 4 Бомбы; с LT = стрелки Up/Down/Left/Right
-            SetKeyHeld(VK_1, s.DUp && !lt);
-            SetKeyHeld(VK_2, s.DRight && !lt);
-            SetKeyHeld(VK_3, s.DDown && !lt);
-            SetKeyHeld(VK_4, s.DLeft && !lt);
+            // Если стрелка нажата вместе с LT — подавляем обычное действие (1-4) до её физического отпускания!
+            if (lt)
+            {
+                if (s.DUp) _suppressedAfterCombo.Add("DUp");
+                if (s.DRight) _suppressedAfterCombo.Add("DRight");
+                if (s.DDown) _suppressedAfterCombo.Add("DDown");
+                if (s.DLeft) _suppressedAfterCombo.Add("DLeft");
+            }
+            SetKeyHeld(VK_1, s.DUp && !lt && !_suppressedAfterCombo.Contains("DUp"));
+            SetKeyHeld(VK_2, s.DRight && !lt && !_suppressedAfterCombo.Contains("DRight"));
+            SetKeyHeld(VK_3, s.DDown && !lt && !_suppressedAfterCombo.Contains("DDown"));
+            SetKeyHeld(VK_4, s.DLeft && !lt && !_suppressedAfterCombo.Contains("DLeft"));
 
             SetKeyHeld(VK_UP, s.DUp && lt);
             SetKeyHeld(VK_RIGHT, s.DRight && lt);
@@ -1074,8 +1093,6 @@ namespace GoldenReachLauncher
             // Умная кнопка Back (Select / Share / Touchpad) с защитой от утечки при раннем отпускании Back (P1-08)
             if (s.Back)
             {
-                if (!_prevBack)
-                    _backComboUsed = false;
 
                 if (s.LB && !_prevComboLB) { PulseKey(VK_F5, 95, nowMs); _backComboUsed = true; _suppressedAfterCombo.Add("LB"); TriggerRumble(s, 22000, 22000, 110, nowMs); }
                 if (s.RB && !_prevComboRB) { PulseKey(VK_F9, 95, nowMs); _backComboUsed = true; _suppressedAfterCombo.Add("RB"); }
@@ -1200,8 +1217,9 @@ namespace GoldenReachLauncher
             }
             else if (!wantDown && isDown)
             {
-                _heldKeys.Remove(vk);
-                TrackSend(_emitter.KeyUp(vk));
+                // Удаляем из _heldKeys только после подтверждённого KeyUp (иначе повторим на следующем тике!)
+                if (TrackSend(_emitter.KeyUp(vk)))
+                    _heldKeys.Remove(vk);
             }
         }
 
@@ -1209,25 +1227,13 @@ namespace GoldenReachLauncher
         {
             if (right)
             {
-                if (wantDown != _heldRmb)
-                {
-                    if (!wantDown || TrackSend(_emitter.MouseButton(true, true)))
-                    {
-                        if (!wantDown) TrackSend(_emitter.MouseButton(true, false));
-                        _heldRmb = wantDown;
-                    }
-                }
+                if (wantDown != _heldRmb && TrackSend(_emitter.MouseButton(true, wantDown)))
+                    _heldRmb = wantDown;
             }
             else
             {
-                if (wantDown != _heldLmb)
-                {
-                    if (!wantDown || TrackSend(_emitter.MouseButton(false, true)))
-                    {
-                        if (!wantDown) TrackSend(_emitter.MouseButton(false, false));
-                        _heldLmb = wantDown;
-                    }
-                }
+                if (wantDown != _heldLmb && TrackSend(_emitter.MouseButton(false, wantDown)))
+                    _heldLmb = wantDown;
             }
         }
 
@@ -1376,20 +1382,38 @@ namespace GoldenReachLauncher
                     throw new InvalidOperationException("P1-09 FAILED: LT+DDown sent RMB or missed Down!");
                 bridge.ReleaseAllInputs();
 
-                // Тест 6 (P1-13): Режим Абордажа (Back + Start) -> LB=Left, Y=W, LT=Shift
+                // Тест 6 (P1-13): Вход и ВЫХОД из Режима Абордажа (Back + Start) БЕЗ утечки F1!
                 mock.Events.Clear();
                 bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true, Start = true }, 1000);
                 bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true }, 1020);
                 bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, LB = true, Y = true, Lt = 1f }, 1040);
                 if (!bridge.IsBoardingMode || !mock.Events.Contains("KD:" + VK_LEFT) || !mock.Events.Contains("KD:" + VK_W) || !mock.Events.Contains("KD:" + VK_SHIFT))
                     throw new InvalidOperationException("P1-13 FAILED: Boarding mode mapping broken!");
+                mock.Events.Clear();
+                // Выход одновременным Back + Start -> НЕ должен послать F1!
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true, Start = true }, 1080);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true }, 1100);
+                if (bridge.IsBoardingMode || mock.Events.Contains("KD:" + VK_F1))
+                    throw new InvalidOperationException("v4.1.2 REGRESSION: Boarding exit leaked F1!");
+
+                // Тест 6b: LT + DDown, затем отпустить LT раньше DDown -> НЕ должен послать 3 (Книппели)!
+                mock.Events.Clear();
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Lt = 1f, DDown = true }, 1120);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Lt = 0f, DDown = true }, 1140);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true }, 1160);
+                if (mock.Events.Contains("KD:" + VK_3))
+                    throw new InvalidOperationException("v4.1.2 REGRESSION: Early LT release leaked VK_3!");
+
+                // Тест 6c: Порог IsNeutral (0.20) строго ниже мёртвой зоны (0.26) -> 0.34 не считается нейтралью!
+                if (new GamepadSnapshot { Connected = true, Rx = 0.34f, Ry = 0.34f }.IsNeutral())
+                    throw new InvalidOperationException("v4.1.2 REGRESSION: Rx/Ry=0.34 treated as neutral!");
                 bridge.ReleaseAllInputs();
 
                 // Тест 7: Проверка реального железа на этом ПК (фантом 0x0DB0:0x56D4 НЕ должен пройти!)
                 var liveHw = bridge.PollHardware(1200);
                 if (liveHw.Connected && liveHw.Backend == "WinMM" && liveHw.DeviceLabel.IndexOf("Microsoft", StringComparison.OrdinalIgnoreCase) >= 0)
                     throw new InvalidOperationException("LIVE P0-01 FAILED: phantom Microsoft joystick leaked on this PC!");
-                return "GAMEPAD_V411_OK(INPUT=" + Win32SendInputEmitter.StructSize + ",AntiPhantom=OK,LiveConnected=" + liveHw.Connected + ",DualSenseIdle=OK,EarlyBackRelease=OK,CtrlHold=OK,Boarding=OK)";
+                return "GAMEPAD_V412_OK(INPUT=" + Win32SendInputEmitter.StructSize + ",AntiPhantom=OK,LiveConnected=" + liveHw.Connected + ",DualSenseIdle=OK,EarlyBackRelease=OK,CtrlHold=OK,BoardingExitNoF1=OK,EarlyLtRelease=OK,NeutralStrict=OK)";
             }
         }
     }
