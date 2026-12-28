@@ -146,6 +146,8 @@ def patch_runtime_and_ui_scale(target_game: Path, *, windowed: bool = False) -> 
             "dgVoodooWatermark": "false",
             "Resolution": "max",
             "Antialiasing": "8x",
+            "VRAM": "2048",
+            "ExtraEnumeratedResolutions": "1920x1080@60, 2560x1440@60, 3440x1440@60, 3840x2160@60, max@60",
             "Filtering": "16",
             "TMUFiltering": "16",
             "PhongShadingWhenPossible": "true",

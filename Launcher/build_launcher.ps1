@@ -10,6 +10,7 @@ if (-not (Test-Path $csc)) {
     "/resource:$root\Assets\launcher\golden_reach.ico,golden_reach.ico" `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
     "/out:$root\Золотой Предел.exe" `
-    "$PSScriptRoot\GoldenReachLauncher.cs"
+    "$PSScriptRoot\GoldenReachLauncher.cs" `
+    "$PSScriptRoot\GamepadBridge.cs"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host "[LAUNCHER] Собрано: $root\Золотой Предел.exe"

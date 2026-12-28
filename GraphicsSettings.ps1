@@ -1,6 +1,6 @@
 ﻿param(
     [Parameter(Mandatory)]
-    [ValidateSet('1', '2', '3', '4', '5')]
+    [ValidateSet('1', '2', '3', '4', '5', '6', '7')]
     [string] $Preset
 )
 
@@ -81,12 +81,24 @@ try {
         exit 0
     }
 
-    $wide = $Preset -in '1', '3'
-    $fullscreen = $Preset -in '1', '2'
+    # Пресеты:
+    # 1 = 1600x900 UI, полный экран, 3D Авто (max + 8x MSAA)
+    # 2 = 1280x720 UI, полный экран, 3D Авто (max + 8x MSAA)
+    # 3 = 1600x900 UI, окно, 3D Авто (max + 8x MSAA)
+    # 4 = 1280x720 UI, окно, 3D Авто (max + 8x MSAA)
+    # 6 = 4K Ultra HD (3840x2160 3D + 4x MSAA), полный экран, 1600x900 UI
+    # 7 = 4K-ТВ с дивана (3840x2160 3D + 4x MSAA), полный экран, крупный 1280x720 UI
+    $wide = $Preset -in '1', '3', '6'
+    $fullscreen = $Preset -in '1', '2', '6', '7'
+    $is4k = $Preset -in '6', '7'
     $width, $height = if ($wide) { 1600, 900 } else { 1280, 720 }
     $mode = $fullscreen.ToString().ToLowerInvariant()
     $attributes = if ($fullscreen) { 'fake' } else { '' }
     $display = if ($fullscreen) { 'полный экран' } else { 'окно' }
+    $render3d = if ($is4k) { '3840x2160' } else { 'max' }
+    $aa = if ($is4k) { '4x' } else { '8x' }
+    $renderLabel = if ($is4k) { '4K Ultra HD 3D (3840x2160, 4x MSAA)' } else { 'Авто 3D (max, 8x MSAA)' }
+
     $engineIni = Join-Path $game 'engine.ini'
     $wrapperIni = Join-Path $game 'dgVoodoo.conf'
     $engineText = Set-ConfigValues (Read-Config $engineIni) @{
@@ -103,12 +115,14 @@ try {
         CenterAppWindow = 'false'
         SystemHookFlags = 'gdi'
         CaptureMouse = $mode
-        Resolution = 'max'
-        Antialiasing = '8x'
+        VRAM = '2048'
+        Resolution = $render3d
+        Antialiasing = $aa
+        ExtraEnumeratedResolutions = '1920x1080@60, 2560x1440@60, 3440x1440@60, 3840x2160@60, max@60'
         FPSLimit = 60
     } '[ \t]*=[ \t]*'
     Write-Configs $engineIni $wrapperIni $engineText $wrapperText
-    Write-Host "Настройки записаны. ${width}x$height, $display."
+    Write-Host "Настройки записаны. UI ${width}x$height, $display, $renderLabel."
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

@@ -27,10 +27,10 @@ SKIP_NAMES = {"trace.log", "quicksave.sav", "quicksave.tga", "reshade.log", "res
 
 APPLY_PATCH_BAT = r"""@echo off
 chcp 65001 >nul
-title Корсары II: Золотой Предел -- Установка обновления (Дельта-патч v4.0.1)
+title Корсары II: Золотой Предел -- Установка обновления (Дельта-патч v4.1)
 
 echo ========================================================================
-echo    КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ -- УСТАНОВКА ДЕЛЬТА-ПАТЧА (v3.1/3.2 -> v4.0.1)
+echo    КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ -- УСТАНОВКА ДЕЛЬТА-ПАТЧА (v3.1..v4.0 -> v4.1)
 echo ========================================================================
 echo.
 set "TARGET=%~dp0Game"
@@ -72,7 +72,7 @@ if errorlevel 1 echo [ПРЕДУПРЕЖДЕНИЕ] Не удалось обно
 if exist "%~dp0Настройки_Разрешения.bat" copy /Y "%~dp0Настройки_Разрешения.bat" "%TARGET%\..\Настройки_Разрешения.bat" >nul
 if exist "%~dp0GraphicsSettings.ps1" copy /Y "%~dp0GraphicsSettings.ps1" "%TARGET%\..\GraphicsSettings.ps1" >nul
 echo.
-echo [ГОТОВО] Обновление v4.0.1 успешно установлено! Запускайте Золотой Предел.exe.
+echo [ГОТОВО] Обновление v4.1 успешно установлено! Запускайте Золотой Предел.exe.
 pause
 exit /b 0
 """
@@ -127,7 +127,7 @@ def main() -> int:
         if args.out.exists():
             args.out.unlink()
         patch_meta = {
-            "target_version": "v4.0.1",
+            "target_version": "v4.1",
             "min_base_version": "v3.1",
             "file_count": len(changed),
             "files_sha256": {rel: cur[rel] for rel in changed},
