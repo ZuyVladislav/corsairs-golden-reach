@@ -147,8 +147,8 @@ def main() -> int:
         py, str(SCRIPT_DIR / "audio_remaster.py"), str(base), str(target),
     ])
 
-    # 16. Живая русская озвучка 91+6 NPC на локальном Silero TTS v4_ru + патчи msound.ini
-    _run_step("16/20 Русская озвучка 91+6 NPC (Silero TTS v4_ru) и патчи msound.ini", [
+    # 16. Живая русская озвучка 175/175 NPC + 19 боевых выкриков (Silero TTS v4_ru) + патчи msound.ini
+    _run_step("16/20 Русская озвучка 175/175 NPC + 19 боевых команд (Silero TTS v4_ru)", [
         py, str(SCRIPT_DIR / "voice_acting_gen.py"), str(base), str(target),
     ])
 
@@ -180,7 +180,7 @@ def main() -> int:
     ])
 
     print(f"\n============================================================")
-    print(f"[BUILD] ГОТОВО! «Корсары II: Золотой Предел» v3.1 Remaster собраны в {target}")
+    print(f"[BUILD] ГОТОВО! «Корсары II: Золотой Предел» v4.0.1 Definitive Edition собраны в {target}")
     print(f"[BUILD] Время полной сборки: {time.perf_counter() - t_all:.1f}s")
     print(f"============================================================")
     return 0

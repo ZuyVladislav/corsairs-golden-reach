@@ -58,7 +58,7 @@ PROTECTED_PREFIXES = (
 )
 
 GARBAGE_NAMES = {
-    "trace.log", "reshade.log", "quicksave.sav", "quicksave.tga", "uninstall.exe",
+    "trace.log", "reshade.log", "reshade-cache", "quicksave.sav", "quicksave.tga", "uninstall.exe",
     "urla.url", "desktop.ini", "thumbs.db",
 }
 
@@ -218,7 +218,21 @@ def apply_release_configs(game_dir: Path, muted: bool = False) -> None:
             ("FPSLimit", "60"),
         ):
             d = re.sub(rf"(?m)^([ \t]*{k}[ \t]*=[ \t]*).*$", rf"\g<1>{v}", d)
-        dg.write_text(d, encoding="utf-8")
+        dg.write_bytes(d.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+
+    # Гарантируем портативный ReShade.ini без локальных путей разработчика (C:\Users\...) и без CRCRLF
+    rs = game_dir / "ReShade.ini"
+    if rs.is_file():
+        rt = rs.read_text("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        if re.search(r"(?mi)^IntermediateCachePath\s*=", rt):
+            rt = re.sub(r"(?mi)^IntermediateCachePath\s*=.*$", r"IntermediateCachePath=.\\reshade-cache", rt)
+        else:
+            rt = rt.replace("[GENERAL]\n", "[GENERAL]\nIntermediateCachePath=.\\reshade-cache\n", 1)
+        rs.write_bytes(rt.replace("\n", "\r\n").encode("utf-8"))
+    rs_preset = game_dir / "GoldenReach_Remaster.ini"
+    if rs_preset.is_file():
+        pt = rs_preset.read_text("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        rs_preset.write_bytes(pt.replace("\n", "\r\n").encode("utf-8"))
 
 
 PORTABLE_LAUNCHER_BAT = r"""@echo off
@@ -240,7 +254,7 @@ if exist "%ISO%" (
     echo Проверка и подключение оригинального диска игры...
     powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command ^
       "$ErrorActionPreference='Stop'; " ^
-      "$iso=(Resolve-Path -LiteralPath '%ISO%').Path; " ^
+      "$iso=(Resolve-Path -LiteralPath $env:ISO).Path; " ^
       "$img=Get-DiskImage -ImagePath $iso; " ^
       "if(-not $img.Attached){ $img=Mount-DiskImage -ImagePath $iso -PassThru; Start-Sleep -Milliseconds 700 }; " ^
       "$vol=$img | Get-Volume -ErrorAction SilentlyContinue; " ^
@@ -305,15 +319,21 @@ README_TXT = """================================================================
 3. УПРАВЛЕНИЕ (современная раскладка WASD):
    - W / A / S / D      — ходьба / паруса и штурвал корабля
    - Shift              — бег на суше
-   - E или Enter        — действие, войти в дверь, говорить, открыть меню команд
-   - Пробел             — залп из пушек / действие в бою
-   - Tab / C            — смена камеры (от 3-го лица / от 1-го лица на палубе)
-   - M или Enter->Карта — выход на глобальную карту 26 островов
-   - F1                 — главное меню / сохранения / настройки
-   - F5 / F9            — быстрое сохранение / быстрая загрузка
+   - E или Пробел       — действие, войти в дверь, говорить, залп из пушек
+   - Enter (в море)     — меню команд (иконка Карты -> выход на Глобальную карту)
+   - Q / V              — камера от 1-го лица на суше
+   - Tab / C            — смена камеры в море (от 3-го / 1-го лица)
+   - F1                 — главное меню / судовой журнал / сохранения / навыки
+   - F3 / F5            — быстрое сохранение
+   - F7 / F9            — быстрая загрузка
    - ScrollLock         — мгновенно вкл/выкл графические шейдеры ReShade 6.8
 
-4. ЧТО НОВОГО В ЭТОЙ СБОРКЕ (v4.0 Definitive Edition):
+   * Примечание для мониторов 2K / 4K: встроенные ролики в полноэкранном
+     режиме 1600x900 могут слегка приближаться по краям (особенность MCI
+     движка 2000 года); их можно в любой момент пропустить клавишей Esc или
+     включить оконный режим 1600x900 в лаунчере.
+
+4. ЧТО НОВОГО В ЭТОЙ СБОРКЕ (v4.0.1 Definitive Edition):
    - Полностью новая кампания «Золотой Предел» (4 фракции, 26 островов,
      30 сюжетных миссий, 24 контракта, 5 концовок, 175 переработанных NPC,
      расширенные диалоги ~27,5 тыс. слов, региональные слухи 22 портов,
@@ -399,10 +419,14 @@ def build_stage(staging_dir: Path) -> Path:
     launcher_exe = ROOT / "Золотой Предел.exe"
     if launcher_exe.is_file():
         shutil.copy2(launcher_exe, build_root / "Золотой Предел.exe")
-    (build_root / "Играть_Золотой_Предел.bat").write_text(PORTABLE_LAUNCHER_BAT.replace("\n", "\r\n"), encoding="utf-8")
+    (build_root / "Играть_Золотой_Предел.bat").write_bytes(
+        PORTABLE_LAUNCHER_BAT.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
+    )
     shutil.copy2(ROOT / "Настройки_Разрешения.bat", build_root / "Настройки_Разрешения.bat")
     shutil.copy2(ROOT / "GraphicsSettings.ps1", build_root / "GraphicsSettings.ps1")
-    (build_root / "КАК_ИГРАТЬ.txt").write_text(README_TXT.replace("\n", "\r\n"), encoding="utf-8-sig")
+    (build_root / "КАК_ИГРАТЬ.txt").write_bytes(
+        b"\xef\xbb\xbf" + README_TXT.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
+    )
 
     total_bytes = sum(p.stat().st_size for p in build_root.rglob("*") if p.is_file())
     print(f"[STAGE_READY] {build_root} | Вес распакованной сборки: {total_bytes / (1024**3):.2f} ГБ", flush=True)

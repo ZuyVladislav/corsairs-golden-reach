@@ -572,6 +572,12 @@ def patch_ships_idf(base_game: Path, target_game: Path) -> int:
         ru_type = ru_by_fn.get(fn_val.lower())
         if ru_type and fn_val.lower() != "fort":
             rec = [(unk, k, ru_type if k == "type" else v) for unk, k, v in rec]
+        # Фикс стокового эксплойта Люггера (barque/nbarque: buyprice=10500 < sellprice=11500)
+        bp = next((int(v) for _, k, v in rec if k == "buyprice" and v.isdigit()), 0)
+        sp = next((int(v) for _, k, v in rec if k == "sellprice" and v.isdigit()), 0)
+        if bp > 0 and sp >= bp:
+            fixed_sp = str(int(bp * 0.8))
+            rec = [(unk, k, fixed_sp if k == "sellprice" else v) for unk, k, v in rec]
         records.append(rec)
 
     cat_unk = {"1": 0x62, "2": 0x64, "3": 0x66}

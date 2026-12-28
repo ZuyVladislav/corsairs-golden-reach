@@ -16,6 +16,7 @@ ASSETS_RESHADE = ROOT_DIR / "Assets" / "reshade"
 RESHADE_INI = """[GENERAL]
 EffectSearchPaths=.\\reshade-shaders\\Shaders\\**
 TextureSearchPaths=.\\reshade-shaders\\Textures\\**
+IntermediateCachePath=.\\reshade-cache
 PresetPath=.\\GoldenReach_Remaster.ini
 CurrentPresetPath=.\\GoldenReach_Remaster.ini
 PerformanceMode=1
@@ -92,8 +93,8 @@ def install_reshade(target_game: Path) -> None:
             shutil.copy2(p, sh_dst / p.name)
             copied += 1
 
-    (target_game / "ReShade.ini").write_text(RESHADE_INI.replace("\n", "\r\n"), encoding="utf-8")
-    (target_game / "GoldenReach_Remaster.ini").write_text(PRESET_INI.replace("\n", "\r\n"), encoding="utf-8")
+    (target_game / "ReShade.ini").write_bytes(RESHADE_INI.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+    (target_game / "GoldenReach_Remaster.ini").write_bytes(PRESET_INI.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
 
     # Переключаем dgVoodoo2 на явный d3d11_fl11_0, сохраняя 8x MSAA и 60 FPS
     dg_p = target_game / "dgVoodoo.conf"

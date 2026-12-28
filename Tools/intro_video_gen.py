@@ -164,31 +164,36 @@ def _wav_duration(path: Path) -> float:
 
 
 def _draw_wrapped_caption(im: Image.Image, title: str, lines: list[str], alpha: float) -> Image.Image:
-    """Рисует полупрозрачную кинематографическую полосу субтитров и заголовок главы внизу кадра 640x480."""
+    """Рисует полупрозрачную кинематографическую полосу субтитров в безопасной зоне 640x480
+    (полностью видна и в окне 1600x900, и на Full HD 1920x1080 в borderless fullscreen!)."""
     if alpha <= 0.01:
         return im
     W, H = im.size
     ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     dr = ImageDraw.Draw(ov)
 
-    band_h = 128
+    # Смещаем полосу на 56px вверх (y=282..392 <= 400), чтобы на 1920x1080 (83.3% = 400px) обе строки не обрезались!
+    y_top = H - 198
+    band_h = 118
     for y in range(band_h):
-        a = int(210 * alpha * ((y / float(band_h)) ** 0.72))
-        dr.line([(0, H - band_h + y), (W, H - band_h + y)], fill=(8, 10, 14, a))
+        edge = min(1.0, y / 18.0, (band_h - 1 - y) / 18.0)
+        a = int(192 * alpha * edge)
+        dr.line([(0, y_top + y), (W, y_top + y)], fill=(8, 10, 14, a))
     a_gold = int(230 * alpha)
-    dr.line([(56, H - 104), (W - 56, H - 104)], fill=(224, 182, 82, a_gold), width=2)
+    line_y = y_top + 32
+    dr.line([(44, line_y), (W - 44, line_y)], fill=(224, 182, 82, a_gold), width=2)
 
-    f_title = _load_font(19, bold=True)
-    f_body = _load_font(16, bold=False)
+    f_title = _load_font(18, bold=True)
+    f_body = _load_font(15, bold=False)
 
     if title:
         for ox, oy in ((-1, 1), (1, 1), (0, 2)):
-            dr.text((W // 2 + ox, H - 116 + oy), title, font=f_title, fill=(0, 0, 0, a_gold), anchor="mm")
-        dr.text((W // 2, H - 116), title, font=f_title, fill=(246, 206, 98, int(255 * alpha)), anchor="mm")
+            dr.text((W // 2 + ox, y_top + 18 + oy), title, font=f_title, fill=(0, 0, 0, a_gold), anchor="mm")
+        dr.text((W // 2, y_top + 18), title, font=f_title, fill=(246, 206, 98, int(255 * alpha)), anchor="mm")
 
-    y0 = H - 82
+    y0 = line_y + 22
     for idx, ln in enumerate(lines):
-        yy = y0 + idx * 24
+        yy = y0 + idx * 23
         for ox, oy in ((-1, 1), (1, 1), (0, 2)):
             dr.text((W // 2 + ox, yy + oy), ln, font=f_body, fill=(0, 0, 0, int(240 * alpha)), anchor="mm")
         dr.text((W // 2, yy), ln, font=f_body, fill=(242, 238, 224, int(255 * alpha)), anchor="mm")
@@ -764,22 +769,24 @@ def _build_logo1_from_gemini(mp4_path: Path, out_avi: Path, tmp: Path, *, silent
         if txt_a > 0.02:
             ov = Image.new("RGBA", (640, 480), (0, 0, 0, 0))
             dr = ImageDraw.Draw(ov)
-            # Деликатное затемнение нижней трети под титры, чтобы центр со штормом и астролябией оставался ярким
-            band_h = 165
+            # Полоса титров в безопасной зоне (y=266..374 <= 400): полностью видна и в 1600x900, и на Full HD 1920x1080!
+            y_band = 252
+            band_h = 136
             for y in range(band_h):
-                ba = int(165 * txt_a * ((y / float(band_h)) ** 0.8))
-                dr.line([(0, 480 - band_h + y), (640, 480 - band_h + y)], fill=(6, 9, 14, ba))
+                edge = min(1.0, y / 22.0, (band_h - 1 - y) / 22.0)
+                ba = int(172 * txt_a * edge)
+                dr.line([(0, y_band + y), (640, y_band + y)], fill=(6, 9, 14, ba))
             a = int(255 * txt_a)
             dr.rectangle([14, 14, 626, 466], outline=(218, 176, 76, int(190 * txt_a)), width=2)
             for ox, oy in ((-2, 2), (2, 2), (0, 3)):
-                dr.text((320 + ox, 355 + oy), "КОРСАРЫ II", font=f_big, fill=(0, 0, 0, a), anchor="mm")
-            dr.text((320, 355), "КОРСАРЫ II", font=f_big, fill=(250, 212, 102, a), anchor="mm")
-            dr.line([(168, 388), (472, 388)], fill=(232, 188, 78, a), width=2)
+                dr.text((320 + ox, 286 + oy), "КОРСАРЫ II", font=f_big, fill=(0, 0, 0, a), anchor="mm")
+            dr.text((320, 286), "КОРСАРЫ II", font=f_big, fill=(250, 212, 102, a), anchor="mm")
+            dr.line([(168, 318), (472, 318)], fill=(232, 188, 78, a), width=2)
             for ox, oy in ((-1, 1), (1, 1)):
-                dr.text((320 + ox, 412 + oy), "ЗОЛОТОЙ ПРЕДЕЛ", font=f_sub, fill=(0, 0, 0, a), anchor="mm")
-            dr.text((320, 412), "ЗОЛОТОЙ ПРЕДЕЛ", font=f_sub, fill=(242, 236, 214, a), anchor="mm")
+                dr.text((320 + ox, 340 + oy), "ЗОЛОТОЙ ПРЕДЕЛ", font=f_sub, fill=(0, 0, 0, a), anchor="mm")
+            dr.text((320, 340), "ЗОЛОТОЙ ПРЕДЕЛ", font=f_sub, fill=(242, 236, 214, a), anchor="mm")
             dr.text(
-                (320, 444),
+                (320, 368),
                 "Продолжение легенды Николаса Шарпа",
                 font=f_tag,
                 fill=(220, 210, 186, int(235 * txt_a)),

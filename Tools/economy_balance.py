@@ -103,34 +103,40 @@ def patch_cannons_and_goods(base_game: Path, target_game: Path) -> None:
     print(f"[ECONOMY] Patched Cannons.idf ({n_c} classes) + Goods.idf ({n_g} goods/ammo)")
 
 
+# (экспорт/дёшево, импорт/дорого) строго по реальным товарам RESOURCE/WORLDS/Goods.idf!
+FACTION_TRADE_PROFILES: dict[int, tuple[list[str], list[str]]] = {
+    0: (["Chocolate", "Coffee", "Sugar", "Linen"],       ["Ebony", "Mahogany", "Rum", "Bombs"]),          # Синдикат
+    2: (["Wine", "Linen", "Sailcloth", "Wheat"],         ["Coffee", "Chocolate", "Tobacco", "Ebony"]),     # Лига Маяков
+    3: (["Bombs", "Knippels", "Grapes", "Ebony"],        ["Wheat", "Wine", "Sugar", "Linen"]),             # Железная Армада
+    1: (["Rum", "Tobacco", "Mahogany", "Ebony"],         ["Bombs", "Sailcloth", "Planks", "Wine"]),        # Братство Туманов
+    -1:(["Rum", "Coffee", "Mahogany"],                   ["Planks", "Sailcloth", "Wheat", "Wine"]),        # Вольные / тайные
+}
+
+ISLAND_TRADE_EXTRAS: list[tuple[list[str], list[str]]] = [
+    (["Sugar"], ["Tobacco"]),
+    (["Planks"], ["Chocolate"]),
+    (["Sailcloth"], ["Rum"]),
+    (["Wheat"], ["Coffee"]),
+    (["Tobacco"], ["Wine"]),
+]
+
+
+def get_island_trade_profile(idx: int, isl) -> tuple[list[str], list[str]]:
+    """Единый источник правды (exports, imports) для *.gst и торговых подсказок в диалогах."""
+    exp, imp = FACTION_TRADE_PROFILES.get(isl.nation, FACTION_TRADE_PROFILES[-1])
+    ex_p, ex_m = ISLAND_TRADE_EXTRAS[idx % len(ISLAND_TRADE_EXTRAS)]
+    exp_set = list(dict.fromkeys(exp + [g for g in ex_p if g not in imp]))
+    imp_set = list(dict.fromkeys(imp + [g for g in ex_m if g not in exp_set]))
+    return exp_set, imp_set
+
+
 def patch_island_trade_profiles(target_game: Path) -> None:
     """Создаёт богатую региональную торговую специализацию всех 26 островов в IMAGES/GOODS/ISLANDS/*.gst."""
     econ_dir = target_game / "RESOURCE" / "IMAGES" / "GOODS" / "ISLANDS"
     econ_dir.mkdir(parents=True, exist_ok=True)
 
-    # (экспорт/дёшево, импорт/дорого) по 4 державам + вольные порты
-    profiles = {
-        0: (["Chocolate", "Coffee", "Sugar", "Linen"],       ["Ebony", "Mahogany", "Rum", "Bombs"]),          # Синдикат
-        2: (["Wine", "Linen", "Sailcloth", "Wheat"],         ["Coffee", "Chocolate", "Tobacco", "Ebony"]),     # Лига Маяков
-        3: (["Bombs", "Knippels", "Grapes", "Ebony"],        ["Wheat", "Wine", "Sugar", "Linen"]),             # Железная Армада
-        1: (["Rum", "Tobacco", "Mahogany", "Ebony"],         ["Bombs", "Sailcloth", "Planks", "Wine"]),        # Братство Туманов
-        -1:(["Rum", "Coffee", "Mahogany"],                   ["Planks", "Sailcloth", "Wheat", "Wine"]),        # Вольные / тайные
-    }
-    # Индивидуальные акценты для разнообразия внутри державы
-    extras = [
-        (["Sugar"], ["Tobacco"]),
-        (["Planks"], ["Chocolate"]),
-        (["Sailcloth"], ["Rum"]),
-        (["Wheat"], ["Coffee"]),
-        (["Tobacco"], ["Wine"]),
-    ]
-
     for idx, isl in enumerate(ISLANDS):
-        exp, imp = profiles.get(isl.nation, profiles[-1])
-        ex_p, ex_m = extras[idx % len(extras)]
-        exp_set = list(dict.fromkeys(exp + [g for g in ex_p if g not in imp]))
-        imp_set = list(dict.fromkeys(imp + [g for g in ex_m if g not in exp_set]))
-
+        exp_set, imp_set = get_island_trade_profile(idx, isl)
         lines = [f"+{g}" for g in exp_set] + [f"-{g}" for g in imp_set]
         # В движке Storm 1.0 имя файла может быть как HighRock.gst (case-insensitive на Windows)
         gst_p = econ_dir / f"{isl.id}.gst"

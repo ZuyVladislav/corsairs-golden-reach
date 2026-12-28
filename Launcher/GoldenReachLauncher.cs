@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -9,14 +10,15 @@ using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Корсары II: Золотой Предел — Лаунчер")]
-[assembly: AssemblyDescription("Официальный лаунчер ремастера «Корсары II: Золотой Предел» (v4.0)")]
+[assembly: AssemblyDescription("Официальный лаунчер ремастера «Корсары II: Золотой Предел» (v4.0.1)")]
 [assembly: AssemblyProduct("Корсары II: Золотой Предел")]
-[assembly: AssemblyVersion("4.0.0.0")]
-[assembly: AssemblyFileVersion("4.0.0.0")]
+[assembly: AssemblyVersion("4.0.1.0")]
+[assembly: AssemblyFileVersion("4.0.1.0")]
 
 namespace GoldenReachLauncher
 {
@@ -26,17 +28,43 @@ namespace GoldenReachLauncher
         private static void Main()
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            CleanupPreviousSelfUpdate();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new LauncherForm());
+        }
+
+        private static void CleanupPreviousSelfUpdate()
+        {
+            try
+            {
+                string exe = Assembly.GetExecutingAssembly().Location;
+                string oldExe = exe + ".old";
+                if (File.Exists(oldExe))
+                {
+                    File.SetAttributes(oldExe, FileAttributes.Normal);
+                    File.Delete(oldExe);
+                }
+            }
+            catch { }
         }
     }
 
     internal sealed class LauncherForm : Form
     {
-        private const string CurrentVersion = "v4.0";
+        private const string CurrentVersion = "v4.0.1";
+        private const long MaxPatchUncompressedBytes = 1500L * 1024L * 1024L;
         private const string ReleasesApiUrl = "https://api.github.com/repos/ZuyVladislav/corsairs-golden-reach/releases/latest";
         private const string ReleasesPageUrl = "https://github.com/ZuyVladislav/corsairs-golden-reach/releases";
+
+        private static readonly HashSet<string> AllowedRootPatchFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Золотой Предел.exe",
+            "Настройки_Разрешения.bat",
+            "GraphicsSettings.ps1",
+            "КАК_ИГРАТЬ.txt",
+            "Играть_Золотой_Предел.bat",
+        };
 
         private static readonly Color BgDark = Color.FromArgb(11, 18, 30);
         private static readonly Color PanelDark = Color.FromArgb(18, 28, 45);
@@ -65,13 +93,14 @@ namespace GoldenReachLauncher
         private Button _btnUpdate;
         private Button _btnHelp;
         private Image _bannerImage;
+        private bool _settingsDirty;
+        private bool _loadingUi;
 
+        // Только 100% проверенные широкоформатные пресеты без поломки карты мира и STATUS.dll!
         private readonly Tuple<string, int, int>[] _resolutions = new[]
         {
             Tuple.Create("1600 x 900  (16:9 HD+ — Рекомендуется)", 1600, 900),
             Tuple.Create("1280 x 720  (16:9 — Крупный интерфейс)", 1280, 720),
-            Tuple.Create("800 x 600   (4:3 — Классический режим)", 800, 600),
-            Tuple.Create("1920 x 1080 (Full HD — может темнеть карта)", 1920, 1080),
         };
 
         public LauncherForm()
@@ -162,7 +191,6 @@ namespace GoldenReachLauncher
 
         private void BuildUi()
         {
-            // 1. Верхний художественный баннер (760 x 210)
             var header = new Panel
             {
                 Location = new Point(0, 0),
@@ -175,16 +203,11 @@ namespace GoldenReachLauncher
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                 if (_bannerImage != null)
-                {
                     g.DrawImage(_bannerImage, new Rectangle(0, 0, header.Width, header.Height));
-                }
                 else
-                {
                     using (var br = new LinearGradientBrush(header.ClientRectangle, Color.FromArgb(18, 44, 72), BgDark, 90f))
                         g.FillRectangle(br, header.ClientRectangle);
-                }
 
-                // Тонкая золотая рамка снизу баннера
                 using (var pen = new Pen(BorderGold, 2f))
                     g.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
 
@@ -204,7 +227,6 @@ namespace GoldenReachLauncher
             };
             Controls.Add(header);
 
-            // 2. Левая панель — Графика и ReShade
             var leftCard = CreateCard(new Point(22, 228), new Size(370, 236), "ГРАФИКА, ЭКРАН И RESHADE");
             Controls.Add(leftCard);
 
@@ -228,6 +250,7 @@ namespace GoldenReachLauncher
             };
             foreach (var r in _resolutions) _cmbResolution.Items.Add(r.Item1);
             _cmbResolution.SelectedIndex = 0;
+            _cmbResolution.SelectedIndexChanged += MarkSettingsDirty;
             leftCard.Controls.Add(_cmbResolution);
 
             _rbFullscreen = new RadioButton
@@ -245,6 +268,8 @@ namespace GoldenReachLauncher
                 Size = new Size(134, 22),
                 ForeColor = TextLight,
             };
+            _rbFullscreen.CheckedChanged += MarkSettingsDirty;
+            _rbWindowed.CheckedChanged += MarkSettingsDirty;
             leftCard.Controls.Add(_rbFullscreen);
             leftCard.Controls.Add(_rbWindowed);
 
@@ -256,6 +281,7 @@ namespace GoldenReachLauncher
                 ForeColor = AccentGold,
                 Checked = true,
             };
+            _chkReshade.CheckedChanged += MarkSettingsDirty;
             leftCard.Controls.Add(_chkReshade);
 
             _lblReshadeHint = new Label
@@ -272,7 +298,6 @@ namespace GoldenReachLauncher
             _btnApply.Click += OnApplySettings;
             leftCard.Controls.Add(_btnApply);
 
-            // 3. Правая панель — Запуск и обслуживание
             var rightCard = CreateCard(new Point(408, 228), new Size(330, 236), "ЗАПУСК И ОБСЛУЖИВАНИЕ");
             Controls.Add(rightCard);
 
@@ -297,7 +322,6 @@ namespace GoldenReachLauncher
             _btnHelp.Click += OnShowHelp;
             rightCard.Controls.Add(_btnHelp);
 
-            // 4. Нижняя строка статуса
             _lblStatus = new Label
             {
                 Location = new Point(22, 476),
@@ -309,14 +333,14 @@ namespace GoldenReachLauncher
             Controls.Add(_lblStatus);
         }
 
+        private void MarkSettingsDirty(object sender, EventArgs e)
+        {
+            if (!_loadingUi) _settingsDirty = true;
+        }
+
         private static Panel CreateCard(Point loc, Size size, string title)
         {
-            var p = new Panel
-            {
-                Location = loc,
-                Size = size,
-                BackColor = PanelDark,
-            };
+            var p = new Panel { Location = loc, Size = size, BackColor = PanelDark };
             p.Paint += (s, e) =>
             {
                 using (var pen = new Pen(Color.FromArgb(95, BorderGold), 1f))
@@ -365,28 +389,25 @@ namespace GoldenReachLauncher
                         string.Equals(p.MainModule.FileName, engineExe, StringComparison.OrdinalIgnoreCase))
                         return true;
                 }
-                catch
-                {
-                    // Если процесс под другими правами — считаем, что игра запущена
-                    return true;
-                }
+                catch { return true; }
             }
             return false;
         }
 
         private void LoadCurrentSettings()
         {
-            string engineExe = Path.Combine(_gameDir, "ENGINE.exe");
-            if (!File.Exists(engineExe))
-            {
-                _btnPlay.Enabled = false;
-                _btnApply.Enabled = false;
-                SetStatus("Не найден файл Game\\ENGINE.exe. Распакуйте архив целиком в отдельную папку.", true);
-                return;
-            }
-
+            _loadingUi = true;
             try
             {
+                string engineExe = Path.Combine(_gameDir, "ENGINE.exe");
+                if (!File.Exists(engineExe))
+                {
+                    _btnPlay.Enabled = false;
+                    _btnApply.Enabled = false;
+                    SetStatus("Не найден файл Game\\ENGINE.exe. Распакуйте архив целиком в отдельную папку.", true);
+                    return;
+                }
+
                 string iniPath = Path.Combine(_gameDir, "engine.ini");
                 if (File.Exists(iniPath))
                 {
@@ -427,11 +448,16 @@ namespace GoldenReachLauncher
                 }
 
                 string isoInfo = _isoPath != null ? "CD-образ найден" : "CD-образ не найден (потребуется подключенный диск)";
-                SetStatus("Готово к запуску  •  " + isoInfo + "  •  Папка игры: " + _gameDir);
+                SetStatus("Готово к запуску  •  " + isoInfo);
+                _settingsDirty = false;
             }
             catch (Exception ex)
             {
                 SetStatus("Ошибка чтения конфигов: " + ex.Message, true);
+            }
+            finally
+            {
+                _loadingUi = false;
             }
         }
 
@@ -455,11 +481,11 @@ namespace GoldenReachLauncher
             return m.Success && int.TryParse(m.Groups[1].Value, out val) ? val : defVal;
         }
 
-        private static string ReplaceIniKey(string content, string key, string value, string sepPattern)
+        private static string ReplaceIniKeyStrict(string content, string key, string value, string sepPattern)
         {
             string pat = @"(?mi)^([ \t]*" + Regex.Escape(key) + sepPattern + @")[^\r\n]*";
             if (!Regex.IsMatch(content, pat))
-                return content;
+                throw new InvalidOperationException("Параметр '" + key + "' не найден в конфиге.");
             return Regex.Replace(content, pat, "${1}" + value);
         }
 
@@ -472,75 +498,107 @@ namespace GoldenReachLauncher
                 return false;
             }
 
-            try
+            using (var mutex = new Mutex(false, @"Local\GoldenReachGraphicsSettings"))
             {
-                var res = _resolutions[Math.Max(0, _cmbResolution.SelectedIndex)];
-                bool fs = _rbFullscreen.Checked;
-                string modeStr = fs ? "true" : "false";
-                string attrs = fs ? "fake" : "";
-
-                string iniPath = Path.Combine(_gameDir, "engine.ini");
-                string dgPath = Path.Combine(_gameDir, "dgVoodoo.conf");
-
-                if (File.Exists(iniPath))
+                bool locked = false;
+                try
                 {
+                    try { locked = mutex.WaitOne(2000); }
+                    catch (AbandonedMutexException) { locked = true; }
+                    if (!locked)
+                        throw new InvalidOperationException("Настройки графики уже сохраняются другим окном.");
+
+                    var res = _resolutions[Math.Max(0, _cmbResolution.SelectedIndex)];
+                    bool fs = _rbFullscreen.Checked;
+                    string modeStr = fs ? "true" : "false";
+                    string attrs = fs ? "fake" : "";
+
+                    string iniPath = Path.Combine(_gameDir, "engine.ini");
+                    string dgPath = Path.Combine(_gameDir, "dgVoodoo.conf");
+                    if (!File.Exists(iniPath) || !File.Exists(dgPath))
+                        throw new FileNotFoundException("Отсутствует engine.ini или dgVoodoo.conf в папке Game.");
+
                     string ini = ReadLatin1(iniPath);
-                    ini = ReplaceIniKey(ini, "WINDOW_WIDTH", res.Item2.ToString(), @"[ \t]+");
-                    ini = ReplaceIniKey(ini, "WINDOW_HEIGHT", res.Item3.ToString(), @"[ \t]+");
-                    ini = ReplaceIniKey(ini, "WINDOW_MODE", "0", @"[ \t]+");
-                    ini = ReplaceIniKey(ini, "BPP", "16", @"[ \t]+");
-                    AtomicWriteLatin1(iniPath, ini);
-                }
+                    ini = ReplaceIniKeyStrict(ini, "WINDOW_WIDTH", res.Item2.ToString(), @"[ \t]+");
+                    ini = ReplaceIniKeyStrict(ini, "WINDOW_HEIGHT", res.Item3.ToString(), @"[ \t]+");
+                    ini = ReplaceIniKeyStrict(ini, "WINDOW_MODE", "0", @"[ \t]+");
+                    ini = ReplaceIniKeyStrict(ini, "BPP", "16", @"[ \t]+");
 
-                if (File.Exists(dgPath))
-                {
                     string dg = ReadLatin1(dgPath);
-                    dg = ReplaceIniKey(dg, "OutputAPI", "d3d11_fl11_0", @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKey(dg, "FullScreenMode", modeStr, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKey(dg, "AppControlledScreenMode", modeStr, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKey(dg, "FullscreenAttributes", attrs, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKey(dg, "CenterAppWindow", "false", @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKey(dg, "SystemHookFlags", "gdi", @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKey(dg, "CaptureMouse", modeStr, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKey(dg, "Resolution", "max", @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKey(dg, "Antialiasing", "8x", @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKey(dg, "FPSLimit", "60", @"[ \t]*=[ \t]*");
-                    AtomicWriteLatin1(dgPath, dg);
-                }
+                    dg = ReplaceIniKeyStrict(dg, "OutputAPI", "d3d11_fl11_0", @"[ \t]*=[ \t]*");
+                    dg = ReplaceIniKeyStrict(dg, "FullScreenMode", modeStr, @"[ \t]*=[ \t]*");
+                    dg = ReplaceIniKeyStrict(dg, "AppControlledScreenMode", modeStr, @"[ \t]*=[ \t]*");
+                    dg = ReplaceIniKeyStrict(dg, "FullscreenAttributes", attrs, @"[ \t]*=[ \t]*");
+                    dg = ReplaceIniKeyStrict(dg, "CenterAppWindow", "false", @"[ \t]*=[ \t]*");
+                    dg = ReplaceIniKeyStrict(dg, "SystemHookFlags", "gdi", @"[ \t]*=[ \t]*");
+                    dg = ReplaceIniKeyStrict(dg, "CaptureMouse", modeStr, @"[ \t]*=[ \t]*");
+                    dg = ReplaceIniKeyStrict(dg, "Resolution", "max", @"[ \t]*=[ \t]*");
+                    dg = ReplaceIniKeyStrict(dg, "Antialiasing", "8x", @"[ \t]*=[ \t]*");
+                    dg = ReplaceIniKeyStrict(dg, "FPSLimit", "60", @"[ \t]*=[ \t]*");
 
-                if (_chkReshade.Enabled)
-                {
-                    string dxgiOn = Path.Combine(_gameDir, "dxgi.dll");
-                    string dxgiOff = dxgiOn + ".disabled";
-                    if (_chkReshade.Checked && File.Exists(dxgiOff) && !File.Exists(dxgiOn))
-                        File.Move(dxgiOff, dxgiOn);
-                    else if (!_chkReshade.Checked && File.Exists(dxgiOn))
+                    WriteTwoConfigsTransactional(iniPath, dgPath, ini, dg);
+
+                    if (_chkReshade.Enabled)
                     {
-                        if (File.Exists(dxgiOff)) File.Delete(dxgiOff);
-                        File.Move(dxgiOn, dxgiOff);
+                        string dxgiOn = Path.Combine(_gameDir, "dxgi.dll");
+                        string dxgiOff = dxgiOn + ".disabled";
+                        if (_chkReshade.Checked && !File.Exists(dxgiOn) && File.Exists(dxgiOff))
+                            File.Move(dxgiOff, dxgiOn);
+                        else if (!_chkReshade.Checked && File.Exists(dxgiOn) && !File.Exists(dxgiOff))
+                            File.Move(dxgiOn, dxgiOff);
+                    }
+
+                    _settingsDirty = false;
+                    string msg = string.Format("Сохранено: {0}x{1}, {2}, ReShade: {3}.",
+                        res.Item2, res.Item3, fs ? "полный экран" : "окно", _chkReshade.Checked ? "Вкл" : "Выкл");
+                    SetStatus(msg);
+                    if (showSuccessToast)
+                        MessageBox.Show(msg, "Настройки сохранены", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    SetStatus("Ошибка сохранения настроек: " + ex.Message, true);
+                    MessageBox.Show("Не удалось сохранить настройки:\n" + ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return false;
+                }
+                finally
+                {
+                    if (locked)
+                    {
+                        try { mutex.ReleaseMutex(); } catch { }
                     }
                 }
-
-                string msg = string.Format("Сохранено: {0}x{1}, {2}, ReShade: {3}.",
-                    res.Item2, res.Item3, fs ? "полный экран" : "окно", _chkReshade.Checked ? "Вкл" : "Выкл");
-                SetStatus(msg);
-                if (showSuccessToast)
-                    MessageBox.Show(msg, "Настройки сохранены", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                SetStatus("Ошибка сохранения настроек: " + ex.Message, true);
-                MessageBox.Show("Не удалось сохранить настройки:\n" + ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
             }
         }
 
-        private static void AtomicWriteLatin1(string targetPath, string content)
+        private static void WriteTwoConfigsTransactional(string iniPath, string dgPath, string iniContent, string dgContent)
         {
-            string tmp = targetPath + ".tmp-" + Guid.NewGuid().ToString("N");
-            File.WriteAllBytes(tmp, Latin1.GetBytes(content));
-            File.Replace(tmp, targetPath, null);
+            string suffix = ".tmp-" + Guid.NewGuid().ToString("N");
+            string tmpIni = iniPath + suffix;
+            string tmpDg = dgPath + suffix;
+            string bakIni = tmpIni + ".bak";
+            try
+            {
+                File.WriteAllBytes(tmpIni, Latin1.GetBytes(iniContent));
+                File.WriteAllBytes(tmpDg, Latin1.GetBytes(dgContent));
+                File.Replace(tmpIni, iniPath, bakIni);
+                try
+                {
+                    File.Replace(tmpDg, dgPath, null);
+                }
+                catch
+                {
+                    try { File.Replace(bakIni, iniPath, null); } catch { }
+                    throw;
+                }
+                try { if (File.Exists(bakIni)) File.Delete(bakIni); } catch { }
+            }
+            finally
+            {
+                try { if (File.Exists(tmpIni)) File.Delete(tmpIni); } catch { }
+                try { if (File.Exists(tmpDg)) File.Delete(tmpDg); } catch { }
+            }
         }
 
         private void OnApplySettings(object sender, EventArgs e)
@@ -550,7 +608,8 @@ namespace GoldenReachLauncher
 
         private async void OnPlayClicked(object sender, EventArgs e)
         {
-            if (!SaveSettingsInternal(false)) return;
+            if (_settingsDirty && !SaveSettingsInternal(false))
+                return;
 
             _btnPlay.Enabled = false;
             SetStatus("Подготовка к запуску...");
@@ -559,11 +618,22 @@ namespace GoldenReachLauncher
                 if (_isoPath != null)
                 {
                     SetStatus("Подключение оригинального CD-образа игры...");
-                    await Task.Run(() => TryMountIso(_isoPath));
+                    var mount = await Task.Run(() => TryMountIso(_isoPath));
+                    if (!mount.Item1)
+                    {
+                        SetStatus("Не удалось автоматически подключить CD-образ: " + mount.Item2, true);
+                        var ans = MessageBox.Show(
+                            "Не удалось автоматически подключить образ диска:\n" + mount.Item2 +
+                            "\n\nВы можете открыть папку DiscImage, нажать правой кнопкой по Sea.Dogs.RUS.data.iso -> «Подключить».\n\nЗапустить игру всё равно?",
+                            "Подключение CD-образа",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Warning);
+                        if (ans != DialogResult.Yes) return;
+                    }
                 }
 
                 string savesDir = Path.Combine(_gameDir, "RESOURCE", "SAVES");
-                Directory.CreateDirectory(savesDir);
+                try { Directory.CreateDirectory(savesDir); } catch { }
 
                 var psi = new ProcessStartInfo
                 {
@@ -585,32 +655,54 @@ namespace GoldenReachLauncher
             }
         }
 
-        private static void TryMountIso(string isoPath)
+        private static Tuple<bool, string> TryMountIso(string isoPath)
         {
-            string escaped = isoPath.Replace("'", "''");
-            string script =
-                "$ErrorActionPreference='SilentlyContinue'; " +
-                "$iso='" + escaped + "'; " +
-                "$img=Get-DiskImage -ImagePath $iso; " +
-                "if(-not $img.Attached){ $img=Mount-DiskImage -ImagePath $iso -PassThru; Start-Sleep -Milliseconds 700 }; " +
-                "$vol=$img | Get-Volume; " +
-                "if((-not $vol -or -not $vol.DriveLetter) -and $img.DevicePath -match 'CDROM(\\d+)$'){ " +
-                "  $dev='\\Device\\CdRom'+$Matches[1]; " +
-                "  Add-Type -Namespace K32 -Name Dos -MemberDefinition '[DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode)]public static extern uint QueryDosDevice(string n,System.Text.StringBuilder b,uint l);[DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode)]public static extern bool DefineDosDevice(uint f,string d,string t);[DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode)]public static extern uint GetDriveType(string r);'; " +
-                "  $sb=New-Object System.Text.StringBuilder 4096; $dl=$null; " +
-                "  foreach($c in 'RTUVWXYZDEFGHIJKLMN'.ToCharArray()){ $cand=$c+':'; $sb.Clear()|Out-Null; if([K32.Dos]::QueryDosDevice($cand,$sb,4096) -gt 0 -and $sb.ToString().ToLower() -eq $dev.ToLower()){ $dl=$cand; break } }; " +
-                "  if(-not $dl){ foreach($c in 'RTUVWXYZ'.ToCharArray()){ $cand=$c+':'; $sb.Clear()|Out-Null; if([K32.Dos]::QueryDosDevice($cand,$sb,4096) -eq 0 -and [K32.Dos]::GetDriveType($cand+'\\') -eq 1){ if([K32.Dos]::DefineDosDevice(9,$cand,$dev)){ break } } } } " +
-                "}";
-            var psi = new ProcessStartInfo
+            try
             {
-                FileName = "powershell.exe",
-                Arguments = "-NoLogo -NoProfile -ExecutionPolicy Bypass -Command \"" + script.Replace("\"", "\\\"") + "\"",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            using (var proc = Process.Start(psi))
+                string script =
+                    "$ErrorActionPreference='Stop'; " +
+                    "$iso=(Resolve-Path -LiteralPath $env:GR_ISO_PATH).Path; " +
+                    "$img=Get-DiskImage -ImagePath $iso; " +
+                    "if(-not $img.Attached){ $img=Mount-DiskImage -ImagePath $iso -PassThru; Start-Sleep -Milliseconds 700 }; " +
+                    "$vol=$img | Get-Volume -ErrorAction SilentlyContinue; " +
+                    "$dl=if($vol -and $vol.DriveLetter){ ($vol.DriveLetter + ':') } else { $null }; " +
+                    "if(-not $dl -and $img.DevicePath -match 'CDROM(\\d+)$'){ " +
+                    "  $dev='\\Device\\CdRom'+$Matches[1]; " +
+                    "  Add-Type -Namespace K32 -Name Dos -MemberDefinition '[DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode)]public static extern uint QueryDosDevice(string n,System.Text.StringBuilder b,uint l);[DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode)]public static extern bool DefineDosDevice(uint f,string d,string t);[DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode)]public static extern uint GetDriveType(string r);'; " +
+                    "  $sb=New-Object System.Text.StringBuilder 4096; " +
+                    "  foreach($c in 'RTUVWXYZDEFGHIJKLMN'.ToCharArray()){ $cand=$c+':'; $sb.Clear()|Out-Null; if([K32.Dos]::QueryDosDevice($cand,$sb,4096) -gt 0 -and $sb.ToString().ToLower() -eq $dev.ToLower()){ $dl=$cand; break } }; " +
+                    "  if(-not $dl){ foreach($c in 'RTUVWXYZ'.ToCharArray()){ $cand=$c+':'; $sb.Clear()|Out-Null; if([K32.Dos]::QueryDosDevice($cand,$sb,4096) -eq 0 -and [K32.Dos]::GetDriveType($cand+'\\') -eq 1){ if([K32.Dos]::DefineDosDevice(9,$cand,$dev)){ $dl=$cand; break } } } } " +
+                    "}; " +
+                    "if($dl -and (Test-Path ($dl + '\\'))){ Write-Output ('OK:' + $dl) } else { throw 'Не удалось назначить букву CD-диску.' }";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = "-NoLogo -NoProfile -ExecutionPolicy Bypass -Command \"" + script.Replace("\"", "\\\"") + "\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                };
+                psi.EnvironmentVariables["GR_ISO_PATH"] = isoPath;
+                using (var proc = Process.Start(psi))
+                {
+                    if (proc == null) return Tuple.Create(false, "Не удалось запустить PowerShell.");
+                    string stdout = proc.StandardOutput.ReadToEnd().Trim();
+                    string stderr = proc.StandardError.ReadToEnd().Trim();
+                    if (!proc.WaitForExit(15000))
+                    {
+                        try { proc.Kill(); } catch { }
+                        return Tuple.Create(false, "Превышено время ожидания подключения ISO.");
+                    }
+                    if (proc.ExitCode == 0 && stdout.Contains("OK:"))
+                        return Tuple.Create(true, stdout);
+                    return Tuple.Create(false, string.IsNullOrEmpty(stderr) ? "Код выхода " + proc.ExitCode : stderr);
+                }
+            }
+            catch (Exception ex)
             {
-                if (proc != null) proc.WaitForExit(12000);
+                return Tuple.Create(false, ex.Message);
             }
         }
 
@@ -628,6 +720,12 @@ namespace GoldenReachLauncher
                 MessageBox.Show("Закройте игру перед установкой патча.", "Игра запущена", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+            if (!File.Exists(Path.Combine(_gameDir, "RESOURCE", "WORLDS", "logo1.avi")))
+            {
+                MessageBox.Show("Папка Game не похожа на установленную сборку Золотого Предела (v3.1+).",
+                    "Неподходящая база", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             using (var dlg = new OpenFileDialog())
             {
                 dlg.Title = "Выберите архив дельта-патча (.zip)";
@@ -637,19 +735,20 @@ namespace GoldenReachLauncher
                 string zipPath = dlg.FileName;
                 _btnPatch.Enabled = false;
                 _btnPlay.Enabled = false;
-                SetStatus("Установка патча из " + Path.GetFileName(zipPath) + "...");
+                SetStatus("Проверка и установка патча из " + Path.GetFileName(zipPath) + "...");
                 try
                 {
-                    int updated = await Task.Run(() => ExtractPatchZip(zipPath, _gameDir));
+                    var result = await Task.Run(() => ExtractPatchZipTransactional(zipPath, _gameDir, _rootDir));
                     LoadCurrentSettings();
-                    SetStatus("Патч установлен успешно! Обновлено файлов: " + updated);
-                    MessageBox.Show("Обновление успешно установлено!\nОбновлено файлов: " + updated,
+                    string note = result.Item2 ? "\nЛаунчер обновлён — перезапустите его для применения новой версии." : "";
+                    SetStatus("Патч установлен успешно! Обновлено файлов: " + result.Item1);
+                    MessageBox.Show("Обновление успешно установлено!\nОбновлено файлов: " + result.Item1 + note,
                         "Патч применён", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 catch (Exception ex)
                 {
-                    SetStatus("Ошибка установки патча: " + ex.Message, true);
-                    MessageBox.Show("Не удалось применить патч:\n" + ex.Message, "Ошибка патча", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    SetStatus("Ошибка установки патча (выполнен откат): " + ex.Message, true);
+                    MessageBox.Show("Не удалось применить патч (изменения отменены):\n" + ex.Message, "Ошибка патча", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 finally
                 {
@@ -659,10 +758,22 @@ namespace GoldenReachLauncher
             }
         }
 
-        private static int ExtractPatchZip(string zipPath, string gameDir)
+        private static bool IsPathInsideDir(string fullPath, string fullBaseDir)
         {
-            int count = 0;
+            string prefix = fullBaseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static Tuple<int, bool> ExtractPatchZipTransactional(string zipPath, string gameDir, string rootDir)
+        {
             string fullGame = Path.GetFullPath(gameDir);
+            string fullRoot = Path.GetFullPath(rootDir);
+            string selfExe = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
+
+            // Фаза 1: полная предпроверка всех записей архива (Zip Slip, лимит размера, белый список)
+            var plan = new List<Tuple<ZipArchiveEntry, string, bool>>();
+            long totalBytes = 0;
+
             using (var archive = ZipFile.OpenRead(zipPath))
             {
                 bool hasPatchPrefix = archive.Entries.Any(e => e.FullName.StartsWith("patch_files/", StringComparison.OrdinalIgnoreCase));
@@ -670,33 +781,129 @@ namespace GoldenReachLauncher
                 {
                     if (string.IsNullOrEmpty(entry.Name)) continue;
                     string rel = entry.FullName.Replace('\\', '/');
+                    if (rel.Contains("..") || rel.StartsWith("/") || rel.Contains(":"))
+                        throw new InvalidOperationException("Обнаружен небезопасный путь в архиве: " + rel);
+
+                    totalBytes += Math.Max(0, entry.Length);
+                    if (totalBytes > MaxPatchUncompressedBytes)
+                        throw new InvalidOperationException("Суммарный размер патча превышает допустимый лимит 1.5 ГБ.");
+
                     if (hasPatchPrefix)
                     {
-                        if (!rel.StartsWith("patch_files/", StringComparison.OrdinalIgnoreCase)) continue;
-                        rel = rel.Substring("patch_files/".Length);
+                        if (rel.StartsWith("patch_files/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string sub = rel.Substring("patch_files/".Length);
+                            string dest = Path.GetFullPath(Path.Combine(fullGame, sub.Replace('/', Path.DirectorySeparatorChar)));
+                            if (!IsPathInsideDir(dest, fullGame))
+                                throw new InvalidOperationException("Путь выходит за пределы папки Game: " + rel);
+                            plan.Add(Tuple.Create(entry, dest, false));
+                        }
+                        else if (!rel.Contains("/") && AllowedRootPatchFiles.Contains(rel))
+                        {
+                            string dest = Path.GetFullPath(Path.Combine(fullRoot, rel));
+                            if (!IsPathInsideDir(dest, fullRoot))
+                                throw new InvalidOperationException("Путь выходит за пределы корневой папки: " + rel);
+                            bool isSelf = string.Equals(dest, selfExe, StringComparison.OrdinalIgnoreCase);
+                            plan.Add(Tuple.Create(entry, dest, isSelf));
+                        }
                     }
-                    else if (!rel.StartsWith("RESOURCE/", StringComparison.OrdinalIgnoreCase) &&
-                             !rel.StartsWith("MODULES/", StringComparison.OrdinalIgnoreCase) &&
-                             !rel.EndsWith(".ini", StringComparison.OrdinalIgnoreCase) &&
-                             !rel.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    else if (rel.StartsWith("RESOURCE/", StringComparison.OrdinalIgnoreCase) ||
+                             rel.StartsWith("MODULES/", StringComparison.OrdinalIgnoreCase))
                     {
-                        continue;
+                        string dest = Path.GetFullPath(Path.Combine(fullGame, rel.Replace('/', Path.DirectorySeparatorChar)));
+                        if (!IsPathInsideDir(dest, fullGame))
+                            throw new InvalidOperationException("Путь выходит за пределы папки Game: " + rel);
+                        plan.Add(Tuple.Create(entry, dest, false));
                     }
+                }
 
-                    string dest = Path.GetFullPath(Path.Combine(fullGame, rel.Replace('/', Path.DirectorySeparatorChar)));
-                    if (!dest.StartsWith(fullGame, StringComparison.OrdinalIgnoreCase)) continue;
-                    Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                    if (File.Exists(dest))
+                if (plan.Count == 0)
+                    throw new InvalidOperationException("В выбранном архиве не найдены файлы обновления игры (patch_files/ или RESOURCE/).");
+
+                // Фаза 2: транзакционная распаковка с резервным копированием и откатом при любом сбое
+                string backupDir = Path.Combine(Path.GetTempPath(), "gr_patch_bak_" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(backupDir);
+                var backups = new List<Tuple<string, string, bool>>(); // (dest, backupPathOrNull, wasSelfRenamed)
+                bool launcherUpdated = false;
+                try
+                {
+                    int idx = 0;
+                    foreach (var item in plan)
                     {
-                        File.SetAttributes(dest, FileAttributes.Normal);
+                        ZipArchiveEntry entry = item.Item1;
+                        string dest = item.Item2;
+                        bool isSelf = item.Item3;
+
+                        Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                        if (isSelf)
+                        {
+                            string oldPath = dest + ".old";
+                            if (File.Exists(oldPath))
+                            {
+                                File.SetAttributes(oldPath, FileAttributes.Normal);
+                                File.Delete(oldPath);
+                            }
+                            File.Move(dest, oldPath);
+                            backups.Add(Tuple.Create(dest, oldPath, true));
+                            entry.ExtractToFile(dest, true);
+                            launcherUpdated = true;
+                        }
+                        else
+                        {
+                            string bakFile = null;
+                            if (File.Exists(dest))
+                            {
+                                bakFile = Path.Combine(backupDir, (idx++).ToString() + ".bak");
+                                File.Copy(dest, bakFile, true);
+                                File.SetAttributes(dest, FileAttributes.Normal);
+                            }
+                            backups.Add(Tuple.Create(dest, bakFile, false));
+                            entry.ExtractToFile(dest, true);
+                        }
                     }
-                    entry.ExtractToFile(dest, true);
-                    count++;
+                    try { Directory.Delete(backupDir, true); } catch { }
+                    return Tuple.Create(plan.Count, launcherUpdated);
+                }
+                catch
+                {
+                    for (int i = backups.Count - 1; i >= 0; i--)
+                    {
+                        var b = backups[i];
+                        try
+                        {
+                            if (b.Item3 && b.Item2 != null && File.Exists(b.Item2))
+                            {
+                                if (File.Exists(b.Item1)) File.Delete(b.Item1);
+                                File.Move(b.Item2, b.Item1);
+                            }
+                            else if (b.Item2 != null && File.Exists(b.Item2))
+                            {
+                                File.SetAttributes(b.Item1, FileAttributes.Normal);
+                                File.Copy(b.Item2, b.Item1, true);
+                            }
+                            else if (File.Exists(b.Item1))
+                            {
+                                File.Delete(b.Item1);
+                            }
+                        }
+                        catch { }
+                    }
+                    try { Directory.Delete(backupDir, true); } catch { }
+                    throw;
                 }
             }
-            if (count == 0)
-                throw new InvalidOperationException("В выбранном архиве не найдены файлы обновления игры (patch_files/ или RESOURCE/).");
-            return count;
+        }
+
+        private static Version ParseSemver(string tag)
+        {
+            if (string.IsNullOrEmpty(tag)) return null;
+            string clean = tag.Trim().TrimStart('v', 'V');
+            var m = Regex.Match(clean, @"^(\d+)\.(\d+)(?:\.(\d+))?");
+            if (!m.Success) return null;
+            int maj = int.Parse(m.Groups[1].Value);
+            int min = int.Parse(m.Groups[2].Value);
+            int pat = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0;
+            return new Version(maj, min, pat);
         }
 
         private async void OnCheckUpdates(object sender, EventArgs e)
@@ -708,7 +915,7 @@ namespace GoldenReachLauncher
                 string json = await Task.Run(() =>
                 {
                     var req = (HttpWebRequest)WebRequest.Create(ReleasesApiUrl);
-                    req.UserAgent = "CorsairsGoldenReachLauncher/4.0";
+                    req.UserAgent = "CorsairsGoldenReachLauncher/4.0.1";
                     req.Timeout = 8000;
                     using (var resp = (HttpWebResponse)req.GetResponse())
                     using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
@@ -716,10 +923,19 @@ namespace GoldenReachLauncher
                 });
                 var mTag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
                 var mUrl = Regex.Match(json, "\"html_url\"\\s*:\\s*\"([^\"]+)\"");
-                string latestTag = mTag.Success ? mTag.Groups[1].Value : CurrentVersion;
+                if (!mTag.Success)
+                    throw new InvalidOperationException("Некорректный ответ GitHub API (не найден tag_name).");
+
+                string latestTag = mTag.Groups[1].Value;
                 string url = mUrl.Success ? mUrl.Groups[1].Value : ReleasesPageUrl;
 
-                if (string.Equals(latestTag, CurrentVersion, StringComparison.OrdinalIgnoreCase))
+                Version vCur = ParseSemver(CurrentVersion);
+                Version vLatest = ParseSemver(latestTag);
+                bool hasNewer = (vCur != null && vLatest != null)
+                    ? vLatest > vCur
+                    : !string.Equals(latestTag, CurrentVersion, StringComparison.OrdinalIgnoreCase);
+
+                if (!hasNewer)
                 {
                     SetStatus("У вас установлена актуальная версия (" + CurrentVersion + ").");
                     MessageBox.Show("Установлена самая свежая версия «Золотого Предела» (" + CurrentVersion + ").",
@@ -758,9 +974,11 @@ namespace GoldenReachLauncher
                 "  Shift             — бег по городу\n" +
                 "  E или Пробел      — разговор, вход в здания, выход к пирсу, залп из пушек\n" +
                 "  Enter (в море)    — меню команд (выход на Глобальную карту 26 островов)\n" +
-                "  Tab / C           — переключение камеры (от 3-го / 1-го лица)\n" +
+                "  Q / V             — камера от 1-го лица на суше (в городе)\n" +
+                "  Tab / C           — переключение камеры в море (3-е / 1-е лицо)\n" +
                 "  F1                — меню, судовой журнал, карта, навыки и сохранения\n" +
-                "  F5 / F9           — быстрое сохранение / быстрая загрузка\n" +
+                "  F3 или F5         — быстрое сохранение\n" +
+                "  F7 или F9         — быстрая загрузка\n" +
                 "  ScrollLock        — мгновенно вкл/выкл шейдеры ReShade 6.8\n\n" +
                 "ПОЛЕЗНЫЙ СОВЕТ:\n" +
                 "  Для чёткого интерфейса и стабильной Глобальной карты используйте режим\n" +

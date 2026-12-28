@@ -23,22 +23,24 @@ DEFAULT_GAME = ROOT_DIR / "Game"
 DEFAULT_MANIFEST = ROOT_DIR / "Evidence" / "release_manifest.json"
 DEFAULT_PATCH = PROJECT_PARENT / "Corsairs_GoldenReach_DeltaPatch.zip"
 
-SKIP_NAMES = {"trace.log", "quicksave.sav", "quicksave.tga", "reshade.log", "uninstall.exe", "urla.url"}
+SKIP_NAMES = {"trace.log", "quicksave.sav", "quicksave.tga", "reshade.log", "reshade-cache", "uninstall.exe", "urla.url"}
 
 APPLY_PATCH_BAT = r"""@echo off
 chcp 65001 >nul
-title Корсары II: Золотой Предел -- Установка обновления (Дельта-патч)
+title Корсары II: Золотой Предел -- Установка обновления (Дельта-патч v4.0.1)
 
 echo ========================================================================
-echo      КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ -- УСТАНОВКА ДЕЛЬТА-ПАТЧА
+echo    КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ -- УСТАНОВКА ДЕЛЬТА-ПАТЧА (v3.1/3.2 -> v4.0.1)
 echo ========================================================================
 echo.
 set "TARGET=%~dp0Game"
 if exist "%TARGET%\ENGINE.exe" goto copy_now
 
-echo Укажите путь к папке GoldenReach_TestBuild (внутри которой лежит папка Game)
-echo или просто распакуйте этот патч прямо внутрь папки GoldenReach_TestBuild!
-set /p USERDIR="Путь к папке с игрой (например C:\Games\GoldenReach_TestBuild): "
+echo Распакуйте этот архив прямо в папку GoldenReach_TestBuild (рядом с папкой Game)
+echo и запустите Применить_Патч.bat снова, либо накатите архив через кнопку
+echo "Применить патч (.zip)" в лаунчере Золотой Предел.exe!
+echo.
+set /p USERDIR="Или введите путь к папке с игрой (например C:\Games\GoldenReach_TestBuild): "
 set "USERDIR=%USERDIR:"=%"
 if exist "%USERDIR%\Game\ENGINE.exe" (
     set "TARGET=%USERDIR%\Game"
@@ -53,13 +55,24 @@ pause
 exit /b 1
 
 :copy_now
+if not exist "%TARGET%\RESOURCE\WORLDS\logo1.avi" (
+    echo [ОШИБКА] Папка "%TARGET%" не похожа на установленную сборку GoldenReach v3.1/v3.2/v4.0!
+    pause
+    exit /b 1
+)
 echo Обновляю файлы в "%TARGET%" ...
 xcopy "%~dp0patch_files\*" "%TARGET%\" /E /Y /I /Q
-if exist "%~dp0Золотой Предел.exe" copy /Y "%~dp0Золотой Предел.exe" "%TARGET%\..\Золотой Предел.exe" >nul 2>&1
-if exist "%~dp0Настройки_Разрешения.bat" copy /Y "%~dp0Настройки_Разрешения.bat" "%TARGET%\..\Настройки_Разрешения.bat" >nul 2>&1
-if exist "%~dp0GraphicsSettings.ps1" copy /Y "%~dp0GraphicsSettings.ps1" "%TARGET%\..\GraphicsSettings.ps1" >nul 2>&1
+if errorlevel 1 (
+    echo [ОШИБКА] Не удалось скопировать файлы патча (код %errorlevel%). Убедитесь, что игра закрыта!
+    pause
+    exit /b 1
+)
+if exist "%~dp0Золотой Предел.exe" copy /Y "%~dp0Золотой Предел.exe" "%TARGET%\..\Золотой Предел.exe" >nul
+if errorlevel 1 echo [ПРЕДУПРЕЖДЕНИЕ] Не удалось обновить Золотой Предел.exe (возможно, лаунчер запущен).
+if exist "%~dp0Настройки_Разрешения.bat" copy /Y "%~dp0Настройки_Разрешения.bat" "%TARGET%\..\Настройки_Разрешения.bat" >nul
+if exist "%~dp0GraphicsSettings.ps1" copy /Y "%~dp0GraphicsSettings.ps1" "%TARGET%\..\GraphicsSettings.ps1" >nul
 echo.
-echo [ГОТОВО] Обновление успешно установлено! Можно запускать игру.
+echo [ГОТОВО] Обновление v4.0.1 успешно установлено! Запускайте Золотой Предел.exe.
 pause
 exit /b 0
 """
@@ -82,7 +95,7 @@ def scan_game_manifest(game_dir: Path) -> dict[str, str]:
         nl = p.name.lower()
         if nl in SKIP_NAMES or nl.endswith(".bak") or (nl.startswith("shot") and nl.endswith(".tga")):
             continue
-        if rel.lower().startswith("resource/saves/"):
+        if rel.lower().startswith("resource/saves/") or rel.lower().startswith("reshade-cache/"):
             continue
         manifest[rel] = _sha256(p)
     return manifest
@@ -113,8 +126,15 @@ def main() -> int:
             return 0
         if args.out.exists():
             args.out.unlink()
+        patch_meta = {
+            "target_version": "v4.0.1",
+            "min_base_version": "v3.1",
+            "file_count": len(changed),
+            "files_sha256": {rel: cur[rel] for rel in changed},
+        }
         with zipfile.ZipFile(args.out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as zf:
-            zf.writestr("Применить_Патч.bat", APPLY_PATCH_BAT.replace("\n", "\r\n").encode("utf-8"))
+            zf.writestr("patch_manifest.json", json.dumps(patch_meta, indent=2, ensure_ascii=False).encode("utf-8"))
+            zf.writestr("Применить_Патч.bat", APPLY_PATCH_BAT.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
             launcher_exe = ROOT_DIR / "Золотой Предел.exe"
             if launcher_exe.is_file():
                 zf.write(launcher_exe, "Золотой Предел.exe")

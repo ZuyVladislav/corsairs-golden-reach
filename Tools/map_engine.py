@@ -479,19 +479,15 @@ def build_islands_and_world_data(base_game_dir: str, target_game_dir: str, map_w
             open(os.path.join(d, f"{isl.id}.nme"), "wb").write(safe_name.encode("cp1251"))
             open(os.path.join(d, f"{isl.id}.txt"), "wb").write(safe_desc.encode("cp1251"))
 
-        # 2. Экономика (.gst) и верфь (.sht)
-        gst_lines = []
-        for g in all_goods[:9]:
-            if g in isl.exports:
-                gst_lines.append(f"+{g}")
-            elif g in isl.imports:
-                gst_lines.append(f"-{g}")
-        if not gst_lines:
-            gst_lines = ["+Rum", "+Tobacco", "-Wheat", "-Wood"]
-        open(os.path.join(econ_dir, f"{isl.id}.gst"), "wb").write(("\r\n".join(gst_lines) + "\r\n").encode("cp1251"))
+        # 2. Экономика (.gst) и верфь (.sht): НЕ перезатираем уже сбалансированные файлы от economy_balance.py / ships_engine.py!
+        gst_p = os.path.join(econ_dir, f"{isl.id}.gst")
+        if not os.path.isfile(gst_p):
+            open(gst_p, "wb").write(b"+Rum\r\n+Tobacco\r\n-Wheat\r\n-Planks\r\n")
 
-        sht_list = major_ships if isl.is_major_shipyard else minor_ships
-        open(os.path.join(econ_dir, f"{isl.id}.sht"), "wb").write(("\r\n".join(sht_list) + "\r\n").encode("cp1251"))
+        sht_p = os.path.join(econ_dir, f"{isl.id}.sht")
+        if not os.path.isfile(sht_p):
+            sht_list = major_ships if isl.is_major_shipyard else minor_ships
+            open(sht_p, "wb").write(("\r\n".join(sht_list) + "\r\n").encode("cp1251"))
 
         # 3. Уникальная морская карта глубин DGLMAPS/<id>.dlm (256x256) + <id>.dlt
         dlm_path = os.path.join(dgl_dir, f"{isl.id}.dlm")
