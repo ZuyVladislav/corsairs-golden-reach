@@ -16,25 +16,17 @@ echo   2. Полный экран 1280x720 UI (Крупный интерфейс
 echo   3. Окно 1600x900
 echo   4. Окно 1280x720
 echo   5. Переключить ReShade ^(%RS_STATE%^)
-echo   6. 4K Ultra HD: Полный экран 3840x2160 3D + 1600x900 UI (4x MSAA)
-echo   7. 4K-ТВ (с дивана): Полный экран 3840x2160 3D + крупный 1280x720 UI
-echo   8. Запустить игру / лаунчер (с поддержкой геймпада)
+echo   6. Full HD 1080p: Полный экран 1920x1080 3D + 1600x900 UI (8x MSAA)
+echo   7. 2K QHD 1440p:  Полный экран 2560x1440 3D + 1600x900 UI (8x MSAA)
+echo   8. 4K Ultra HD:   Полный экран 3840x2160 3D + 1600x900 UI (2x MSAA)
+echo   9. 4K-ТВ (диван): Полный экран 3840x2160 3D + крупный 1280x720 UI
 echo   0. Выход
 echo.
-choice /c 123456780 /n /m "Выберите вариант (0-8) "
-if errorlevel 10 exit /b 1
-if errorlevel 9 exit /b 0
-if errorlevel 8 goto run
+choice /c 1234567890 /n /m "Выберите вариант (0-9) "
+if errorlevel 11 exit /b 1
+if errorlevel 10 exit /b 0
 if not errorlevel 1 exit /b 1
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0GraphicsSettings.ps1" -Preset %errorlevel%
 if errorlevel 1 echo Не удалось изменить настройки.
 pause
 goto menu
-
-:run
-if exist "%~dp0Золотой Предел.exe" (
-    start "" "%~dp0Золотой Предел.exe"
-    exit /b 0
-)
-call "%~dp0Играть_Золотой_Предел.bat"
-exit /b %errorlevel%

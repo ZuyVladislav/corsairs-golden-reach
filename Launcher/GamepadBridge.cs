@@ -2,15 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 namespace GoldenReachLauncher
 {
+    internal sealed class GamepadDeviceInfo
+    {
+        public string Key;          // "XInput:0", "WinMM:1"
+        public string Label;
+        public string Backend;      // "XInput" | "WinMM"
+    }
+
     internal sealed class GamepadSnapshot
     {
         public bool Connected;
-        public string DeviceLabel;
-        public string Backend;
+        public string DeviceKey = "";
+        public string DeviceLabel = "";
+        public string Backend = "";
         public bool SupportsRumble;
         public int XInputSlot = -1;
 
@@ -36,14 +45,29 @@ namespace GoldenReachLauncher
         public bool DDown;
         public bool DLeft;
         public bool DRight;
+
+        public bool IsNeutral()
+        {
+            const float axisNeutral = 0.35f;
+            return Math.Abs(Lx) < axisNeutral &&
+                   Math.Abs(Ly) < axisNeutral &&
+                   Math.Abs(Rx) < axisNeutral &&
+                   Math.Abs(Ry) < axisNeutral &&
+                   Lt < 0.35f &&
+                   Rt < 0.35f &&
+                   !A && !B && !X && !Y &&
+                   !LB && !RB && !Back && !Start &&
+                   !L3 && !R3 &&
+                   !DUp && !DDown && !DLeft && !DRight;
+        }
     }
 
     internal interface IInputEmitter
     {
-        void KeyDown(ushort vk);
-        void KeyUp(ushort vk);
-        void MouseMove(int dx, int dy);
-        void MouseButton(bool right, bool down);
+        bool KeyDown(ushort vk);
+        bool KeyUp(ushort vk);
+        bool MouseMove(int dx, int dy);
+        bool MouseButton(bool right, bool down);
     }
 
     internal sealed class Win32SendInputEmitter : IInputEmitter
@@ -109,6 +133,10 @@ namespace GoldenReachLauncher
         [DllImport("user32.dll")]
         private static extern uint MapVirtualKeyW(uint uCode, uint uMapType);
 
+        // Переиспользуемый буфер (вызывается строго из одного фонового потока)
+        private readonly INPUT[] _single = new INPUT[1];
+        public volatile bool UseScanCodeMode = false;
+
         internal static int StructSize
         {
             get { return Marshal.SizeOf(typeof(INPUT)); }
@@ -121,48 +149,50 @@ namespace GoldenReachLauncher
                    vk == 0x2D || vk == 0x2E;
         }
 
-        private static void SendKey(ushort vk, bool down)
+        private bool SendKey(ushort vk, bool down)
         {
             ushort scan = (ushort)(MapVirtualKeyW(vk, 0) & 0xFF);
             uint flags = down ? 0u : KEYEVENTF_KEYUP;
+            bool useScan = UseScanCodeMode && scan != 0;
+            if (useScan) flags |= KEYEVENTF_SCANCODE;
             if (IsExtendedKey(vk)) flags |= KEYEVENTF_EXTENDEDKEY;
 
-            var inp = new INPUT[1];
-            inp[0].type = INPUT_KEYBOARD;
-            inp[0].U.ki.wVk = vk;
-            inp[0].U.ki.wScan = scan;
-            inp[0].U.ki.dwFlags = flags;
-            SendInput(1, inp, StructSize);
+            _single[0] = new INPUT();
+            _single[0].type = INPUT_KEYBOARD;
+            _single[0].U.ki.wVk = useScan ? (ushort)0 : vk;
+            _single[0].U.ki.wScan = scan;
+            _single[0].U.ki.dwFlags = flags;
+            return SendInput(1, _single, StructSize) == 1u;
         }
 
-        public void KeyDown(ushort vk) { SendKey(vk, true); }
-        public void KeyUp(ushort vk) { SendKey(vk, false); }
+        public bool KeyDown(ushort vk) { return SendKey(vk, true); }
+        public bool KeyUp(ushort vk) { return SendKey(vk, false); }
 
-        public void MouseMove(int dx, int dy)
+        public bool MouseMove(int dx, int dy)
         {
-            if (dx == 0 && dy == 0) return;
-            var inp = new INPUT[1];
-            inp[0].type = INPUT_MOUSE;
-            inp[0].U.mi.dx = dx;
-            inp[0].U.mi.dy = dy;
-            inp[0].U.mi.dwFlags = MOUSEEVENTF_MOVE;
-            SendInput(1, inp, StructSize);
+            if (dx == 0 && dy == 0) return true;
+            _single[0] = new INPUT();
+            _single[0].type = INPUT_MOUSE;
+            _single[0].U.mi.dx = dx;
+            _single[0].U.mi.dy = dy;
+            _single[0].U.mi.dwFlags = MOUSEEVENTF_MOVE;
+            return SendInput(1, _single, StructSize) == 1u;
         }
 
-        public void MouseButton(bool right, bool down)
+        public bool MouseButton(bool right, bool down)
         {
-            var inp = new INPUT[1];
-            inp[0].type = INPUT_MOUSE;
-            inp[0].U.mi.dwFlags = right
+            _single[0] = new INPUT();
+            _single[0].type = INPUT_MOUSE;
+            _single[0].U.mi.dwFlags = right
                 ? (down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP)
                 : (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP);
-            SendInput(1, inp, StructSize);
+            return SendInput(1, _single, StructSize) == 1u;
         }
     }
 
     internal sealed class GamepadBridge : IDisposable
     {
-        // Win32 Virtual Keys (совпадают с controls.ini Золотого Предела)
+        // Win32 Virtual Keys (строго сверено с controls.ini, menu.ini и DIALOG_TERMINAL.dll)
         internal const ushort VK_TAB = 0x09;
         internal const ushort VK_RETURN = 0x0D;
         internal const ushort VK_SHIFT = 0x10;
@@ -173,24 +203,33 @@ namespace GoldenReachLauncher
         internal const ushort VK_UP = 0x26;
         internal const ushort VK_RIGHT = 0x27;
         internal const ushort VK_DOWN = 0x28;
-        internal const ushort VK_1 = 0x31;
-        internal const ushort VK_2 = 0x32;
-        internal const ushort VK_3 = 0x33;
-        internal const ushort VK_4 = 0x34;
+        internal const ushort VK_1 = 0x31;      // Ядра
+        internal const ushort VK_2 = 0x32;      // Картечь (controls.ini: control6)
+        internal const ushort VK_3 = 0x33;      // Книппели (controls.ini: control7)
+        internal const ushort VK_4 = 0x34;      // Бомбы
         internal const ushort VK_A = 0x41;
+        internal const ushort VK_C = 0x43;      // Привязать камеру к кораблю (control40)
         internal const ushort VK_D = 0x44;
         internal const ushort VK_E = 0x45;
-        internal const ushort VK_Q = 0x51;
-        internal const ushort VK_R = 0x52;
+        internal const ushort VK_Q = 0x51;      // Режим камеры в море (control9) и 1-е лицо на суше (control41)
+        internal const ushort VK_R = 0x52;      // Ускорение времени (control15)
         internal const ushort VK_S = 0x53;
         internal const ushort VK_W = 0x57;
-        internal const ushort VK_F1 = 0x70;
-        internal const ushort VK_F2 = 0x71;
-        internal const ushort VK_F5 = 0x74;
-        internal const ushort VK_F9 = 0x78;
-        internal const ushort VK_SCROLL = 0x91;
+        internal const ushort VK_F1 = 0x70;     // Журнал и Статус (control20)
+        internal const ushort VK_F2 = 0x71;     // Быстрое действие на море (control14)
+        internal const ushort VK_F5 = 0x74;     // Быстрое сохранение (control22, альтернативная клавиша)
+        internal const ushort VK_F9 = 0x78;     // Быстрая загрузка (control23, альтернативная клавиша)
+        internal const ushort VK_SCROLL = 0x91; // Переключение эффектов ReShade 6.8
 
-        // XInput native interop (динамическая загрузка xinput1_4 / 1_3 / 9_1_0)
+        // Флаги JOYCAPS (winmm.dll)
+        internal const uint JOYCAPS_HASZ = 0x0001;
+        internal const uint JOYCAPS_HASR = 0x0002;
+        internal const uint JOYCAPS_HASU = 0x0004;
+        internal const uint JOYCAPS_HASV = 0x0008;
+        internal const uint JOYCAPS_HASPOV = 0x0010;
+        private const uint JOY_RETURNALL = 0x000000FF;
+        private const uint JOY_RETURNPOVCTS = 0x00000040;
+
         [StructLayout(LayoutKind.Sequential)]
         private struct XINPUT_GAMEPAD
         {
@@ -222,9 +261,6 @@ namespace GoldenReachLauncher
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate uint XInputSetStateDelegate(uint dwUserIndex, ref XINPUT_VIBRATION pVibration);
-
-        // WinMM Joystick interop (DualSense PS5, DualShock 4, любые USB HID геймпады без DS4Windows!)
-        private const uint JOY_RETURNALL = 0x000000FF;
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct JOYINFOEX
@@ -279,6 +315,9 @@ namespace GoldenReachLauncher
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr LoadLibraryW(string lpLibFileName);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool FreeLibrary(IntPtr hModule);
+
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
         private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
 
@@ -298,10 +337,11 @@ namespace GoldenReachLauncher
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern int GetClassNameW(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+        private static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
         private readonly IInputEmitter _emitter;
         private readonly string _gameExePath;
+        private IntPtr _xinputModule = IntPtr.Zero;
         private XInputGetStateDelegate _xGetState;
         private XInputSetStateDelegate _xSetState;
         private Thread _thread;
@@ -311,22 +351,35 @@ namespace GoldenReachLauncher
         private volatile int _sensitivityPercent = 100;
         private volatile int _targetPid;
         private volatile bool _gameFocused;
+        private volatile bool _precisionMode;
+        private volatile bool _boardingMode;
+        private volatile string _preferredDeviceKey = "AUTO"; // "AUTO" | "XINPUT_ONLY" | "XInput:0" | "WinMM:0" ...
 
         private readonly object _statusLock = new object();
         private string _connectedLabel = "";
+        private string _connectedKey = "";
         private bool _isConnected;
+        private bool _isArmedStatus;
+        private string _lastInputError = "";
+        private List<GamepadDeviceInfo> _availableDevices = new List<GamepadDeviceInfo>();
 
-        // Внутреннее состояние транслятора
+        // Кэш JOYCAPSW (читается только при появлении устройства или раз в 3 секунды)
+        private readonly Dictionary<uint, JOYCAPSW> _winmmCapsCache = new Dictionary<uint, JOYCAPSW>();
+        private long _lastCapsRefreshMs = -10000;
+
+        // Внутреннее состояние — принадлежит СТРОГО фоновому потоку (или тесту)
         private readonly HashSet<ushort> _heldKeys = new HashSet<ushort>();
+        private readonly Dictionary<ushort, long> _pulseReleases = new Dictionary<ushort, long>();
+        private readonly HashSet<string> _suppressedAfterCombo = new HashSet<string>();
         private bool _heldLmb;
         private bool _heldRmb;
-        private bool _precisionMode;
-        private bool _sprintToggle;
-        private long _lastMoveTickMs;
+        private string _activeDeviceKey = "";
+        private bool _armed;
+        private long _lastTickMs = -1;
         private float _mouseRemX;
         private float _mouseRemY;
+        private int _consecutiveSendErrors;
 
-        private bool _prevL3;
         private bool _prevR3;
         private bool _prevBack;
         private bool _backComboUsed;
@@ -335,11 +388,10 @@ namespace GoldenReachLauncher
         private bool _prevComboA;
         private bool _prevComboB;
         private bool _prevComboX;
-        private bool _prevComboY;
+        private bool _prevComboStart;
         private bool _prevRt;
-        private bool _prevX;
+        private bool _prevA;
 
-        private readonly Dictionary<ushort, long> _pulseReleases = new Dictionary<ushort, long>();
         private long _rumbleEndTickMs;
         private int _rumbleSlot = -1;
         private bool _rumbleActive;
@@ -359,7 +411,12 @@ namespace GoldenReachLauncher
                 IntPtr h = LoadLibraryW(dll);
                 if (h == IntPtr.Zero) continue;
                 IntPtr pGet = GetProcAddress(h, "XInputGetState");
-                if (pGet == IntPtr.Zero) continue;
+                if (pGet == IntPtr.Zero)
+                {
+                    FreeLibrary(h);
+                    continue;
+                }
+                _xinputModule = h;
                 _xGetState = (XInputGetStateDelegate)Marshal.GetDelegateForFunctionPointer(pGet, typeof(XInputGetStateDelegate));
                 IntPtr pSet = GetProcAddress(h, "XInputSetState");
                 if (pSet != IntPtr.Zero)
@@ -386,26 +443,31 @@ namespace GoldenReachLauncher
             set { _sensitivityPercent = Math.Max(40, Math.Min(220, value)); }
         }
 
-        public bool IsPrecisionMode
+        public string PreferredDeviceKey
         {
-            get { return _precisionMode; }
+            get { return _preferredDeviceKey; }
+            set { _preferredDeviceKey = string.IsNullOrEmpty(value) ? "AUTO" : value; }
         }
 
-        public bool IsGameFocused
-        {
-            get { return _gameFocused; }
-        }
+        public bool IsPrecisionMode { get { return _precisionMode; } }
+        public bool IsBoardingMode { get { return _boardingMode; } }
+        public bool IsGameFocused { get { return _gameFocused; } }
 
         public void SetTargetProcessId(int pid)
         {
             _targetPid = pid;
         }
 
-        public Tuple<bool, string> GetConnectionStatus()
+        public void GetStatusSnapshot(out bool connected, out string label, out string key, out bool armed, out string inputError, out List<GamepadDeviceInfo> devices)
         {
             lock (_statusLock)
             {
-                return Tuple.Create(_isConnected, _connectedLabel);
+                connected = _isConnected;
+                label = _connectedLabel;
+                key = _connectedKey;
+                armed = _isArmedStatus;
+                inputError = _lastInputError;
+                devices = new List<GamepadDeviceInfo>(_availableDevices);
             }
         }
 
@@ -426,20 +488,141 @@ namespace GoldenReachLauncher
             _stopRequested = true;
             if (_thread != null && _thread.IsAlive)
             {
-                try { _thread.Join(500); } catch { }
+                // Даём потоку до 1.5с спокойно очистить все нажатия и вибрацию в своём finally
+                try { _thread.Join(1500); } catch { }
             }
-            ReleaseAllInputs();
-            StopRumble();
+            _thread = null;
         }
 
         public void Dispose()
         {
             Stop();
+            if (_xinputModule != IntPtr.Zero)
+            {
+                try { FreeLibrary(_xinputModule); } catch { }
+                _xinputModule = IntPtr.Zero;
+                _xGetState = null;
+                _xSetState = null;
+            }
         }
 
-        public GamepadSnapshot PollHardware()
+        internal static bool IsValidWinMmController(JOYCAPSW caps)
         {
-            // 1. Приоритет: XInput (Xbox / XInput / Steam Deck / DS4Windows)
+            // Жёсткий анти-фантомный фильтр (P0-01):
+            // системные/светодиодные HID-псевдоджойстики (например 0x0DB0:0x56D4) имеют wNumAxes=0, wNumButtons=0, wCaps=0.
+            if (caps.wNumAxes < 2 || caps.wNumButtons < 8)
+                return false;
+            if (caps.wXmax <= caps.wXmin || caps.wYmax <= caps.wYmin)
+                return false;
+            return true;
+        }
+
+        private bool TryReadWinMm(uint id, bool refreshCaps, out JOYINFOEX info, out JOYCAPSW caps)
+        {
+            info = new JOYINFOEX();
+            caps = new JOYCAPSW();
+
+            info.dwSize = (uint)Marshal.SizeOf(typeof(JOYINFOEX));
+            info.dwFlags = JOY_RETURNALL | JOY_RETURNPOVCTS;
+            uint res = joyGetPosEx(id, ref info);
+            if (res != 0)
+            {
+                info.dwFlags = JOY_RETURNALL;
+                res = joyGetPosEx(id, ref info);
+                if (res != 0)
+                {
+                    _winmmCapsCache.Remove(id);
+                    return false;
+                }
+            }
+
+            if (refreshCaps || !_winmmCapsCache.TryGetValue(id, out caps))
+            {
+                var fresh = new JOYCAPSW();
+                if (joyGetDevCapsW((UIntPtr)id, ref fresh, (uint)Marshal.SizeOf(typeof(JOYCAPSW))) != 0)
+                {
+                    _winmmCapsCache.Remove(id);
+                    return false;
+                }
+                _winmmCapsCache[id] = fresh;
+                caps = fresh;
+            }
+
+            return IsValidWinMmController(caps);
+        }
+
+        public List<GamepadDeviceInfo> EnumerateValidDevices(bool refreshCaps = true)
+        {
+            var list = new List<GamepadDeviceInfo>();
+            if (_xGetState != null)
+            {
+                for (uint i = 0; i < 4; i++)
+                {
+                    var st = new XINPUT_STATE();
+                    if (_xGetState(i, ref st) == 0)
+                    {
+                        list.Add(new GamepadDeviceInfo
+                        {
+                            Key = "XInput:" + i,
+                            Label = "Xbox / XInput #" + (i + 1),
+                            Backend = "XInput",
+                        });
+                    }
+                }
+            }
+
+            uint count = Math.Min(16u, joyGetNumDevs());
+            for (uint id = 0; id < count; id++)
+            {
+                JOYINFOEX info;
+                JOYCAPSW caps;
+                if (TryReadWinMm(id, refreshCaps, out info, out caps))
+                {
+                    list.Add(new GamepadDeviceInfo
+                    {
+                        Key = "WinMM:" + id,
+                        Label = BuildWinMmLabel(caps, (int)id),
+                        Backend = "WinMM",
+                    });
+                }
+            }
+            return list;
+        }
+
+        public GamepadSnapshot PollHardware(long nowMs = 0)
+        {
+            string pref = _preferredDeviceKey ?? "AUTO";
+            bool refreshCaps = (nowMs == 0) || ((nowMs - _lastCapsRefreshMs) >= 3000);
+            if (refreshCaps) _lastCapsRefreshMs = nowMs;
+
+            // Если выбран конкретный XInput слот
+            if (pref.StartsWith("XInput:", StringComparison.OrdinalIgnoreCase))
+            {
+                uint slot;
+                if (_xGetState != null && uint.TryParse(pref.Substring(7), out slot) && slot < 4)
+                {
+                    var st = new XINPUT_STATE();
+                    if (_xGetState(slot, ref st) == 0)
+                        return FromXInput(st, (int)slot);
+                }
+                return new GamepadSnapshot { Connected = false };
+            }
+
+            // Если выбрано конкретное WinMM устройство
+            if (pref.StartsWith("WinMM:", StringComparison.OrdinalIgnoreCase))
+            {
+                uint id;
+                if (uint.TryParse(pref.Substring(6), out id) && id < 16)
+                {
+                    JOYINFOEX info;
+                    JOYCAPSW caps;
+                    if (TryReadWinMm(id, refreshCaps, out info, out caps))
+                        return FromWinMm(info, caps, (int)id);
+                }
+                return new GamepadSnapshot { Connected = false };
+            }
+
+            // 1. Приоритет: XInput (Xbox / Steam Deck / ROG Ally / DS4Windows)
             if (_xGetState != null)
             {
                 for (uint i = 0; i < 4; i++)
@@ -450,22 +633,20 @@ namespace GoldenReachLauncher
                 }
             }
 
-            // 2. Прямой WinMM HID fallback (DualSense PS5, DualShock 4, любые USB-геймпады)
+            if (string.Equals(pref, "XINPUT_ONLY", StringComparison.OrdinalIgnoreCase))
+                return new GamepadSnapshot { Connected = false };
+
+            // 2. Валидные WinMM контроллеры (прошедшие IsValidWinMmController!)
             uint count = Math.Min(16u, joyGetNumDevs());
             for (uint id = 0; id < count; id++)
             {
-                var info = new JOYINFOEX();
-                info.dwSize = (uint)Marshal.SizeOf(typeof(JOYINFOEX));
-                info.dwFlags = JOY_RETURNALL;
-                if (joyGetPosEx(id, ref info) != 0) continue;
-
-                var caps = new JOYCAPSW();
-                if (joyGetDevCapsW((UIntPtr)id, ref caps, (uint)Marshal.SizeOf(typeof(JOYCAPSW))) != 0)
-                    continue;
-                return FromWinMm(info, caps, (int)id);
+                JOYINFOEX info;
+                JOYCAPSW caps;
+                if (TryReadWinMm(id, refreshCaps, out info, out caps))
+                    return FromWinMm(info, caps, (int)id);
             }
 
-            return new GamepadSnapshot { Connected = false, DeviceLabel = "" };
+            return new GamepadSnapshot { Connected = false };
         }
 
         private static float NormShort(short v)
@@ -480,6 +661,7 @@ namespace GoldenReachLauncher
             return new GamepadSnapshot
             {
                 Connected = true,
+                DeviceKey = "XInput:" + slot,
                 Backend = "XInput",
                 DeviceLabel = "Xbox / XInput #" + (slot + 1),
                 SupportsRumble = true,
@@ -514,51 +696,57 @@ namespace GoldenReachLauncher
                 g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY, slot);
         }
 
+        // Безопасная нормализация без uint-переполнения (P2-7)
         private static float NormAxisSigned(uint val, uint minVal, uint maxVal)
         {
             if (maxVal <= minVal) return 0f;
-            float t = (float)(val - minVal) / (float)(maxVal - minVal);
-            return Math.Max(-1f, Math.Min(1f, t * 2f - 1f));
+            double t = ((double)val - (double)minVal) / ((double)maxVal - (double)minVal);
+            double s = t * 2.0 - 1.0;
+            if (s < -1.0) s = -1.0;
+            if (s > 1.0) s = 1.0;
+            return (float)s;
         }
 
-        private static float NormAxis01(uint val, uint minVal, uint maxVal)
+        private static string BuildWinMmLabel(JOYCAPSW caps, int id)
         {
-            if (maxVal <= minVal) return 0f;
-            float t = (float)(val - minVal) / (float)(maxVal - minVal);
-            return Math.Max(0f, Math.Min(1f, t));
+            if (caps.wMid == 0x054C)
+            {
+                if (caps.wPid == 0x0CE6 || caps.wPid == 0x0DF2)
+                    return "PlayStation DualSense (WinMM)";
+                if (caps.wPid == 0x05C4 || caps.wPid == 0x09CC || caps.wPid == 0x0BA0)
+                    return "PlayStation DualShock 4 (WinMM)";
+                return "PlayStation контроллер (WinMM)";
+            }
+            string nm = string.IsNullOrWhiteSpace(caps.szPname) ? ("USB-геймпад #" + (id + 1)) : caps.szPname.Trim();
+            return nm + " (WinMM #" + (id + 1) + ")";
         }
 
         internal static GamepadSnapshot FromWinMm(JOYINFOEX info, JOYCAPSW caps, int id)
         {
+            if (!IsValidWinMmController(caps))
+                return new GamepadSnapshot { Connected = false };
+
             var snap = new GamepadSnapshot
             {
                 Connected = true,
+                DeviceKey = "WinMM:" + id,
                 Backend = "WinMM",
+                DeviceLabel = BuildWinMmLabel(caps, id),
                 SupportsRumble = false,
                 XInputSlot = -1,
             };
 
-            bool isSony = caps.wMid == 0x054C;
-            if (isSony)
-            {
-                if (caps.wPid == 0x0CE6 || caps.wPid == 0x0DF2)
-                    snap.DeviceLabel = "PlayStation DualSense (PS5)";
-                else if (caps.wPid == 0x05C4 || caps.wPid == 0x09CC || caps.wPid == 0x0BA0)
-                    snap.DeviceLabel = "PlayStation DualShock 4";
-                else
-                    snap.DeviceLabel = "PlayStation контроллер (HID)";
-            }
-            else
-            {
-                string nm = string.IsNullOrWhiteSpace(caps.szPname) ? ("USB-геймпад #" + (id + 1)) : caps.szPname.Trim();
-                snap.DeviceLabel = nm + " (USB)";
-            }
-
             snap.Lx = NormAxisSigned(info.dwXpos, caps.wXmin, caps.wXmax);
             snap.Ly = -NormAxisSigned(info.dwYpos, caps.wYmin, caps.wYmax);
 
-            // Крестовина POV (0..35999, 65535 = центр)
-            if (info.dwPOV < 36000)
+            // Правый стик читаем ТОЛЬКО если устройство реально заявляет HASZ / HASR!
+            bool hasZ = (caps.wCaps & JOYCAPS_HASZ) != 0 && caps.wZmax > caps.wZmin;
+            bool hasR = (caps.wCaps & JOYCAPS_HASR) != 0 && caps.wRmax > caps.wRmin;
+            snap.Rx = hasZ ? NormAxisSigned(info.dwZpos, caps.wZmin, caps.wZmax) : 0f;
+            snap.Ry = hasR ? -NormAxisSigned(info.dwRpos, caps.wRmin, caps.wRmax) : 0f;
+
+            // Крестовина POV читается ТОЛЬКО при наличии флага JOYCAPS_HASPOV!
+            if ((caps.wCaps & JOYCAPS_HASPOV) != 0 && info.dwPOV < 36000)
             {
                 uint pov = info.dwPOV;
                 snap.DUp = (pov <= 4500 || pov >= 31500);
@@ -568,29 +756,25 @@ namespace GoldenReachLauncher
             }
 
             uint b = info.dwButtons;
+            bool isSony = caps.wMid == 0x054C;
             if (isSony)
             {
-                snap.Rx = NormAxisSigned(info.dwZpos, caps.wZmin, caps.wZmax);
-                snap.Ry = -NormAxisSigned(info.dwRpos, caps.wRmin, caps.wRmax);
                 snap.X = (b & (1u << 0)) != 0;      // Square
                 snap.A = (b & (1u << 1)) != 0;      // Cross
                 snap.B = (b & (1u << 2)) != 0;      // Circle
                 snap.Y = (b & (1u << 3)) != 0;      // Triangle
                 snap.LB = (b & (1u << 4)) != 0;     // L1
                 snap.RB = (b & (1u << 5)) != 0;     // R1
-                bool l2Btn = (b & (1u << 6)) != 0;
-                bool r2Btn = (b & (1u << 7)) != 0;
-                snap.Lt = l2Btn ? 1f : NormAxis01(info.dwUpos, caps.wUmin, caps.wUmax);
-                snap.Rt = r2Btn ? 1f : NormAxis01(info.dwVpos, caps.wVmin, caps.wVmax);
-                snap.Back = (b & (1u << 8)) != 0 || (b & (1u << 13)) != 0; // Share/Create или Touchpad
-                snap.Start = (b & (1u << 9)) != 0;  // Options
+                // P1-02: строго цифровые биты L2/R2, исключая залипание при центрированных U/V=32768!
+                snap.Lt = (b & (1u << 6)) != 0 ? 1f : 0f;
+                snap.Rt = (b & (1u << 7)) != 0 ? 1f : 0f;
+                snap.Back = (b & (1u << 8)) != 0 || (b & (1u << 13)) != 0;
+                snap.Start = (b & (1u << 9)) != 0;
                 snap.L3 = (b & (1u << 10)) != 0;
                 snap.R3 = (b & (1u << 11)) != 0;
             }
             else
             {
-                snap.Rx = NormAxisSigned(info.dwZpos, caps.wZmin, caps.wZmax);
-                snap.Ry = -NormAxisSigned(info.dwRpos, caps.wRmin, caps.wRmax);
                 snap.A = (b & (1u << 0)) != 0;
                 snap.B = (b & (1u << 1)) != 0;
                 snap.X = (b & (1u << 2)) != 0;
@@ -617,97 +801,186 @@ namespace GoldenReachLauncher
             if (pid == 0) return false;
 
             int tracked = _targetPid;
-            if (tracked > 0 && pid == (uint)tracked)
-                return true;
-
-            var cls = new System.Text.StringBuilder(64);
-            if (GetClassNameW(hwnd, cls, cls.Capacity) > 0 &&
-                string.Equals(cls.ToString(), "Seadogs v 1.0", StringComparison.OrdinalIgnoreCase))
-                return true;
+            if (tracked > 0)
+            {
+                try
+                {
+                    using (Process tp = Process.GetProcessById(tracked))
+                    {
+                        if (tp.HasExited) _targetPid = 0;
+                        else if (pid == (uint)tracked) return true;
+                    }
+                }
+                catch { _targetPid = 0; }
+            }
 
             try
             {
                 using (Process p = Process.GetProcessById((int)pid))
                 {
-                    if (string.Equals(p.ProcessName, "ENGINE", StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(p.ProcessName, "ENGINE", StringComparison.OrdinalIgnoreCase))
+                        return false;
+                    if (!string.IsNullOrEmpty(_gameExePath))
                     {
-                        if (string.IsNullOrEmpty(_gameExePath)) return true;
                         try
                         {
-                            if (p.MainModule != null &&
-                                string.Equals(p.MainModule.FileName, _gameExePath, StringComparison.OrdinalIgnoreCase))
-                                return true;
+                            if (p.MainModule == null ||
+                                !string.Equals(p.MainModule.FileName, _gameExePath, StringComparison.OrdinalIgnoreCase))
+                                return false;
                         }
-                        catch { return true; }
+                        catch
+                        {
+                            // Не принимаем чужой/недоступный процесс без подтверждения класса окна
+                            var cls = new StringBuilder(64);
+                            if (GetClassNameW(hwnd, cls, cls.Capacity) <= 0 ||
+                                !string.Equals(cls.ToString(), "Seadogs v 1.0", StringComparison.OrdinalIgnoreCase))
+                                return false;
+                        }
                     }
+                    return true;
                 }
             }
-            catch { }
-            return false;
+            catch { return false; }
         }
 
         private void PollLoop()
         {
             var sw = Stopwatch.StartNew();
-            long lastHwCheckMs = -1000;
-            bool wasConnected = false;
+            long lastIdleCheckMs = -1000;
+            long lastDeviceEnumMs = -5000;
 
-            while (!_stopRequested)
+            try
             {
-                long nowMs = sw.ElapsedMilliseconds;
-                bool activeFocus = _enabled && CheckGameForeground();
-                _gameFocused = activeFocus;
-
-                // Когда игра в фокусе — опрашиваем 125 Гц; иначе раз в 350 мс для индикатора в лаунчере
-                if (!activeFocus && (nowMs - lastHwCheckMs) < 350)
+                while (!_stopRequested)
                 {
-                    ReleaseAllInputs();
-                    StopRumble();
-                    Thread.Sleep(25);
-                    continue;
-                }
+                    long nowMs = sw.ElapsedMilliseconds;
+                    bool activeFocus = _enabled && CheckGameForeground();
+                    _gameFocused = activeFocus;
 
-                lastHwCheckMs = nowMs;
-                GamepadSnapshot snap = PollHardware();
+                    if ((nowMs - lastDeviceEnumMs) >= 1800)
+                    {
+                        lastDeviceEnumMs = nowMs;
+                        var devs = EnumerateValidDevices(true);
+                        lock (_statusLock) { _availableDevices = devs; }
+                    }
 
-                lock (_statusLock)
-                {
-                    _isConnected = snap.Connected;
-                    _connectedLabel = snap.Connected ? snap.DeviceLabel : "";
-                }
+                    if (!activeFocus && (nowMs - lastIdleCheckMs) < 350)
+                    {
+                        if (_heldKeys.Count > 0 || _heldLmb || _heldRmb || _armed)
+                        {
+                            ReleaseAllInputs();
+                            StopRumble();
+                            _armed = false;
+                            _lastTickMs = -1;
+                        }
+                        Thread.Sleep(25);
+                        continue;
+                    }
 
-                if (!activeFocus || !snap.Connected)
-                {
-                    if (wasConnected || _heldKeys.Count > 0 || _heldLmb || _heldRmb)
+                    lastIdleCheckMs = nowMs;
+                    GamepadSnapshot snap = PollHardware(nowMs);
+
+                    // Смена устройства -> полный сброс и ожидание нейтрали нового устройства (P1-04)
+                    if (!string.Equals(snap.DeviceKey, _activeDeviceKey, StringComparison.Ordinal))
                     {
                         ReleaseAllInputs();
                         StopRumble();
+                        _activeDeviceKey = snap.DeviceKey;
+                        _armed = false;
+                        _precisionMode = false;
+                        _boardingMode = false;
+                        _lastTickMs = -1;
+                        _consecutiveSendErrors = 0;
                     }
-                    wasConnected = snap.Connected;
-                    Thread.Sleep(activeFocus ? 20 : 40);
-                    continue;
+
+                    // Повторная проверка фокуса непосредственно перед отправкой ввода (P1-06)
+                    bool stillFocused = activeFocus && CheckGameForeground();
+                    _gameFocused = stillFocused;
+
+                    if (!stillFocused || !snap.Connected)
+                    {
+                        if (_heldKeys.Count > 0 || _heldLmb || _heldRmb || _armed)
+                        {
+                            ReleaseAllInputs();
+                            StopRumble();
+                            _armed = false;
+                            _lastTickMs = -1;
+                        }
+                        UpdateStatusFields(snap.Connected, snap.DeviceLabel, snap.DeviceKey, false);
+                        Thread.Sleep(stillFocused ? 20 : 40);
+                        continue;
+                    }
+
+                    // Safety Arming Gate: не шлём ввод, пока контроллер не покажет чистую нейтраль!
+                    if (!_armed)
+                    {
+                        if (snap.IsNeutral())
+                        {
+                            _armed = true;
+                            _lastTickMs = nowMs;
+                        }
+                        UpdateStatusFields(true, snap.DeviceLabel, snap.DeviceKey, _armed);
+                        Thread.Sleep(12);
+                        continue;
+                    }
+
+                    ProcessSnapshot(snap, nowMs);
+                    UpdateRumble(nowMs);
+                    UpdateStatusFields(true, snap.DeviceLabel, snap.DeviceKey, true);
+                    Thread.Sleep(8);
                 }
-
-                wasConnected = true;
-                ProcessSnapshot(snap, nowMs);
-                UpdateRumble(nowMs);
-                Thread.Sleep(8);
             }
+            finally
+            {
+                // Единственное безопасное место освобождения ввода — внутри владельца-потока (P1-07)
+                ReleaseAllInputs();
+                StopRumble();
+                _gameFocused = false;
+                _armed = false;
+            }
+        }
 
-            ReleaseAllInputs();
-            StopRumble();
+        private void UpdateStatusFields(bool connected, string label, string key, bool armed)
+        {
+            lock (_statusLock)
+            {
+                _isConnected = connected;
+                _connectedLabel = connected ? (label ?? "") : "";
+                _connectedKey = connected ? (key ?? "") : "";
+                _isArmedStatus = armed;
+                if (_consecutiveSendErrors >= 5)
+                    _lastInputError = "Windows блокирует SendInput (не запускайте ENGINE.exe от администратора).";
+                else if (_consecutiveSendErrors == 0)
+                    _lastInputError = "";
+            }
+        }
+
+        private void ClearReleasedSuppressions(GamepadSnapshot s)
+        {
+            if (_suppressedAfterCombo.Count == 0) return;
+            if (!s.A) _suppressedAfterCombo.Remove("A");
+            if (!s.B) _suppressedAfterCombo.Remove("B");
+            if (!s.X) _suppressedAfterCombo.Remove("X");
+            if (!s.Y) _suppressedAfterCombo.Remove("Y");
+            if (!s.LB) _suppressedAfterCombo.Remove("LB");
+            if (!s.RB) _suppressedAfterCombo.Remove("RB");
+            if (!s.Start) _suppressedAfterCombo.Remove("Start");
+            if (s.Rt <= 0.35f) _suppressedAfterCombo.Remove("RT");
         }
 
         internal void ProcessSnapshot(GamepadSnapshot s, long nowMs)
         {
-            // 1. Завершаем активные короткие импульсы (F1, F5, F9, Enter, Q, Ctrl, ScrollLock)
+            float dtSec = 0.008f;
+            if (_lastTickMs >= 0 && nowMs > _lastTickMs)
+                dtSec = Math.Min(0.050f, (nowMs - _lastTickMs) / 1000f);
+            _lastTickMs = nowMs;
+
+            // 1. Завершаем активные короткие импульсы
             if (_pulseReleases.Count > 0)
             {
                 var toEnd = new List<ushort>();
                 foreach (var kv in _pulseReleases)
-                {
                     if (nowMs >= kv.Value) toEnd.Add(kv.Key);
-                }
                 foreach (ushort vk in toEnd)
                 {
                     _pulseReleases.Remove(vk);
@@ -715,28 +988,35 @@ namespace GoldenReachLauncher
                 }
             }
 
-            // 2. Левый стик -> WASD (движение / штурвал и паруса) + L3 toggle бега
+            ClearReleasedSuppressions(s);
+
+            // 2. Переключение «Обычный режим <-> Абордаж» по Back + Start
+            if (s.Back && s.Start && !_prevComboStart)
+            {
+                _boardingMode = !_boardingMode;
+                _backComboUsed = true;
+                _suppressedAfterCombo.Add("Start");
+                ReleaseGameplayKeysOnly();
+                TriggerRumble(s, 20000, 20000, 120, nowMs);
+            }
+            _prevComboStart = s.Back && s.Start;
+
+            if (_boardingMode)
+            {
+                ProcessBoardingMode(s, nowMs);
+                _prevBack = s.Back;
+                return;
+            }
+
+            // 3. Обычный режим (Суша / Море / Диалоги / Меню)
+            // Левый стик -> WASD
             const float moveThresh = 0.36f;
-            bool w = s.Ly > moveThresh;
-            bool down = s.Ly < -moveThresh;
-            bool a = s.Lx < -moveThresh;
-            bool d = s.Lx > moveThresh;
-            bool moving = w || down || a || d;
+            SetKeyHeld(VK_W, s.Ly > moveThresh);
+            SetKeyHeld(VK_S, s.Ly < -moveThresh);
+            SetKeyHeld(VK_A, s.Lx < -moveThresh);
+            SetKeyHeld(VK_D, s.Lx > moveThresh);
 
-            if (moving) _lastMoveTickMs = nowMs;
-            else if (_sprintToggle && (nowMs - _lastMoveTickMs) > 260) _sprintToggle = false;
-
-            if (s.L3 && !_prevL3)
-                _sprintToggle = !_sprintToggle;
-            _prevL3 = s.L3;
-
-            SetKeyHeld(VK_W, w);
-            SetKeyHeld(VK_S, down);
-            SetKeyHeld(VK_A, a);
-            SetKeyHeld(VK_D, d);
-            SetKeyHeld(VK_SHIFT, _sprintToggle && moving);
-
-            // 3. Правый стик -> плавный курсор мыши / поворот камеры (квадратичная кривая + R3 точность)
+            // Правый стик -> dt-нормированный плавный курсор / камера (мёртвая зона 0.26 как в XInput, P1-11)
             if (s.R3 && !_prevR3)
             {
                 _precisionMode = !_precisionMode;
@@ -747,14 +1027,14 @@ namespace GoldenReachLauncher
             float rx = s.Rx;
             float ry = s.Ry;
             float mag = (float)Math.Sqrt(rx * rx + ry * ry);
-            const float dz = 0.18f;
+            const float dz = 0.26f;
             if (mag > dz)
             {
                 float norm = Math.Min(1f, (mag - dz) / (1f - dz));
                 float curve = 0.25f * norm + 0.75f * norm * norm;
-                float speed = 15.5f * (_sensitivityPercent / 100f) * (_precisionMode ? 0.42f : 1.0f);
-                float dx = (rx / mag) * curve * speed;
-                float dy = -(ry / mag) * curve * speed;
+                float pxPerSec = 1450f * (_sensitivityPercent / 100f) * (_precisionMode ? 0.42f : 1.0f);
+                float dx = (rx / mag) * curve * pxPerSec * dtSec;
+                float dy = -(ry / mag) * curve * pxPerSec * dtSec;
                 _mouseRemX += dx;
                 _mouseRemY += dy;
                 int ix = (int)Math.Truncate(_mouseRemX);
@@ -763,7 +1043,7 @@ namespace GoldenReachLauncher
                 {
                     _mouseRemX -= ix;
                     _mouseRemY -= iy;
-                    _emitter.MouseMove(ix, iy);
+                    TrackSend(_emitter.MouseMove(ix, iy));
                 }
             }
             else
@@ -772,22 +1052,12 @@ namespace GoldenReachLauncher
                 _mouseRemY = 0f;
             }
 
-            // 4. Курки RT (R2) -> ЛКМ (клик, удар, выстрел) и LT (L2) -> ПКМ (прицел, блок, стрелки с D-Pad)
+            // Курки: RT -> ЛКМ (или ПКМ при зажатом Back); LT -> Shift (бег / x10 торговля / стрелки с D-Pad без ПКМ!)
             bool rt = s.Rt > 0.35f;
             bool lt = s.Lt > 0.35f;
-
-            // Если зажат LT + нажата крестовина — используем крестовину как стрелки без зажатия ПКМ
             bool dpadAny = s.DUp || s.DDown || s.DLeft || s.DRight;
-            bool ltAsModifier = lt && dpadAny;
 
-            if (rt && !_prevRt)
-                TriggerRumble(s, 18000, 26000, 65, nowMs);
-            _prevRt = rt;
-
-            SetMouseHeld(false, rt);
-            SetMouseHeld(true, lt && !ltAsModifier);
-
-            // 5. Крестовина: обычная = 1..4 (снаряды), с LT = стрелки Up/Down/Left/Right
+            // Крестовина: обычная = 1 Ядра, 2 Картечь, 3 Книппели, 4 Бомбы; с LT = стрелки Up/Down/Left/Right
             SetKeyHeld(VK_1, s.DUp && !lt);
             SetKeyHeld(VK_2, s.DRight && !lt);
             SetKeyHeld(VK_3, s.DDown && !lt);
@@ -798,59 +1068,124 @@ namespace GoldenReachLauncher
             SetKeyHeld(VK_DOWN, s.DDown && lt);
             SetKeyHeld(VK_LEFT, s.DLeft && lt);
 
-            // 6. Умная кнопка Back (Select / Share): одиночное нажатие = F1, с удержанием = комбо!
+            // LT держит Shift (если сейчас не жмём стрелки с крестовины)
+            SetKeyHeld(VK_SHIFT, lt && !dpadAny);
+
+            // Умная кнопка Back (Select / Share / Touchpad) с защитой от утечки при раннем отпускании Back (P1-08)
             if (s.Back)
             {
                 if (!_prevBack)
                     _backComboUsed = false;
 
-                if (s.LB && !_prevComboLB) { PulseKey(VK_F5, 95, nowMs); _backComboUsed = true; TriggerRumble(s, 22000, 22000, 110, nowMs); }
-                if (s.RB && !_prevComboRB) { PulseKey(VK_F9, 95, nowMs); _backComboUsed = true; }
-                if (s.A && !_prevComboA) { PulseKey(VK_RETURN, 85, nowMs); _backComboUsed = true; }
-                if (s.X && !_prevComboX) { PulseKey(VK_Q, 85, nowMs); _backComboUsed = true; }
-                if (s.Y && !_prevComboY) { PulseKey(VK_CONTROL, 95, nowMs); _backComboUsed = true; }
-                if (s.B && !_prevComboB) { PulseKey(VK_SCROLL, 85, nowMs); _backComboUsed = true; }
+                if (s.LB && !_prevComboLB) { PulseKey(VK_F5, 95, nowMs); _backComboUsed = true; _suppressedAfterCombo.Add("LB"); TriggerRumble(s, 22000, 22000, 110, nowMs); }
+                if (s.RB && !_prevComboRB) { PulseKey(VK_F9, 95, nowMs); _backComboUsed = true; _suppressedAfterCombo.Add("RB"); }
+                if (s.A && !_prevComboA) { PulseKey(VK_C, 85, nowMs); _backComboUsed = true; _suppressedAfterCombo.Add("A"); }
+                if (s.X && !_prevComboX) { PulseKey(VK_Q, 85, nowMs); _backComboUsed = true; _suppressedAfterCombo.Add("X"); }
+                if (s.B && !_prevComboB) { PulseKey(VK_SCROLL, 85, nowMs); _backComboUsed = true; _suppressedAfterCombo.Add("B"); }
+
+                // P1-15: Back + Y = честное удержание Ctrl (Подзорная труба!)
+                if (s.Y)
+                {
+                    _backComboUsed = true;
+                    _suppressedAfterCombo.Add("Y");
+                }
+                SetKeyHeld(VK_CONTROL, s.Y);
+
+                // Back + RT = ПКМ (камера назад / правый клик)
+                if (rt)
+                {
+                    _backComboUsed = true;
+                    _suppressedAfterCombo.Add("RT");
+                }
+                SetMouseHeld(false, false);
+                SetMouseHeld(true, rt);
 
                 _prevComboLB = s.LB;
                 _prevComboRB = s.RB;
                 _prevComboA = s.A;
                 _prevComboB = s.B;
                 _prevComboX = s.X;
-                _prevComboY = s.Y;
 
-                // Пока Back зажат, обычные действия кнопок A/B/X/Y/LB/RB подавляем
-                SetKeyHeld(VK_E, false);
-                SetKeyHeld(VK_ESCAPE, s.Start);
+                // Подавляем обычные действия кнопок пока зажат Back
                 SetKeyHeld(VK_SPACE, false);
+                SetKeyHeld(VK_RETURN, false);
+                SetKeyHeld(VK_ESCAPE, false);
                 SetKeyHeld(VK_F2, false);
                 SetKeyHeld(VK_TAB, false);
                 SetKeyHeld(VK_R, false);
+                SetKeyHeld(VK_Q, false);
             }
             else
             {
                 if (_prevBack && !_backComboUsed)
                     PulseKey(VK_F1, 95, nowMs);
 
-                _prevComboLB = _prevComboRB = _prevComboA = _prevComboB = _prevComboX = _prevComboY = false;
+                _prevComboLB = _prevComboRB = _prevComboA = _prevComboB = _prevComboX = false;
+                SetKeyHeld(VK_CONTROL, false);
+                SetMouseHeld(true, false);
 
-                if (s.X && !_prevX)
-                    TriggerRumble(s, 24000, 16000, 80, nowMs);
-                _prevX = s.X;
+                bool rtAllowed = rt && !_suppressedAfterCombo.Contains("RT");
+                if (rtAllowed && !_prevRt)
+                    TriggerRumble(s, 18000, 24000, 60, nowMs);
+                _prevRt = rtAllowed;
+                SetMouseHeld(false, rtAllowed);
 
-                SetKeyHeld(VK_E, s.A);
-                SetKeyHeld(VK_ESCAPE, s.B || s.Start);
-                SetKeyHeld(VK_SPACE, s.X);
-                SetKeyHeld(VK_F2, s.Y);
-                SetKeyHeld(VK_TAB, s.LB);
-                SetKeyHeld(VK_R, s.RB);
+                bool aAllowed = s.A && !_suppressedAfterCombo.Contains("A");
+                if (aAllowed && !_prevA)
+                    TriggerRumble(s, 14000, 12000, 45, nowMs);
+                _prevA = aAllowed;
+
+                SetKeyHeld(VK_SPACE, aAllowed);
+                SetKeyHeld(VK_RETURN, s.X && !_suppressedAfterCombo.Contains("X"));
+                SetKeyHeld(VK_ESCAPE, (s.B && !_suppressedAfterCombo.Contains("B")) || (s.Start && !_suppressedAfterCombo.Contains("Start")));
+                SetKeyHeld(VK_F2, s.Y && !_suppressedAfterCombo.Contains("Y"));
+                SetKeyHeld(VK_TAB, s.LB && !_suppressedAfterCombo.Contains("LB"));
+                SetKeyHeld(VK_R, s.RB && !_suppressedAfterCombo.Contains("RB"));
+                SetKeyHeld(VK_Q, s.L3);
             }
+
             _prevBack = s.Back;
+        }
+
+        private void ProcessBoardingMode(GamepadSnapshot s, long nowMs)
+        {
+            // Штатная таблица абордажа controls.ini (mode 2):
+            // Left/Right = Левый/Правый блок; W/A/S/D = 4 направления удара; Shift = Финт
+            if (s.Back)
+            {
+                SetKeyHeld(VK_LEFT, false);
+                SetKeyHeld(VK_RIGHT, false);
+                SetKeyHeld(VK_W, false);
+                SetKeyHeld(VK_A, false);
+                SetKeyHeld(VK_S, false);
+                SetKeyHeld(VK_D, false);
+                SetKeyHeld(VK_SHIFT, false);
+                SetKeyHeld(VK_ESCAPE, false);
+                return;
+            }
+            SetKeyHeld(VK_LEFT, s.LB && !_suppressedAfterCombo.Contains("LB"));
+            SetKeyHeld(VK_RIGHT, s.RB && !_suppressedAfterCombo.Contains("RB"));
+            SetKeyHeld(VK_W, s.Y && !_suppressedAfterCombo.Contains("Y"));
+            SetKeyHeld(VK_A, s.X && !_suppressedAfterCombo.Contains("X"));
+            SetKeyHeld(VK_S, s.A && !_suppressedAfterCombo.Contains("A"));
+            SetKeyHeld(VK_D, s.B && !_suppressedAfterCombo.Contains("B"));
+            SetKeyHeld(VK_SHIFT, s.Lt > 0.35f);
+            SetKeyHeld(VK_ESCAPE, s.Start && !_suppressedAfterCombo.Contains("Start"));
         }
 
         private void PulseKey(ushort vk, int durationMs, long nowMs)
         {
-            SetKeyHeld(vk, true);
-            _pulseReleases[vk] = nowMs + durationMs;
+            // P2-10: если клавиша уже зажата — коротко отпускаем для повторного нажатия
+            if (_heldKeys.Contains(vk))
+            {
+                _heldKeys.Remove(vk);
+                TrackSend(_emitter.KeyUp(vk));
+            }
+            if (TrackSend(_emitter.KeyDown(vk)))
+            {
+                _heldKeys.Add(vk);
+                _pulseReleases[vk] = nowMs + durationMs;
+            }
         }
 
         private void SetKeyHeld(ushort vk, bool wantDown)
@@ -860,13 +1195,13 @@ namespace GoldenReachLauncher
             bool isDown = _heldKeys.Contains(vk);
             if (wantDown && !isDown)
             {
-                _heldKeys.Add(vk);
-                _emitter.KeyDown(vk);
+                if (TrackSend(_emitter.KeyDown(vk)))
+                    _heldKeys.Add(vk);
             }
             else if (!wantDown && isDown)
             {
                 _heldKeys.Remove(vk);
-                _emitter.KeyUp(vk);
+                TrackSend(_emitter.KeyUp(vk));
             }
         }
 
@@ -876,37 +1211,52 @@ namespace GoldenReachLauncher
             {
                 if (wantDown != _heldRmb)
                 {
-                    _heldRmb = wantDown;
-                    _emitter.MouseButton(true, wantDown);
+                    if (!wantDown || TrackSend(_emitter.MouseButton(true, true)))
+                    {
+                        if (!wantDown) TrackSend(_emitter.MouseButton(true, false));
+                        _heldRmb = wantDown;
+                    }
                 }
             }
             else
             {
                 if (wantDown != _heldLmb)
                 {
-                    _heldLmb = wantDown;
-                    _emitter.MouseButton(false, wantDown);
+                    if (!wantDown || TrackSend(_emitter.MouseButton(false, true)))
+                    {
+                        if (!wantDown) TrackSend(_emitter.MouseButton(false, false));
+                        _heldLmb = wantDown;
+                    }
                 }
             }
         }
 
-        internal void ReleaseAllInputs()
+        private bool TrackSend(bool ok)
         {
+            if (ok) _consecutiveSendErrors = 0;
+            else _consecutiveSendErrors = Math.Min(100, _consecutiveSendErrors + 1);
+            return ok;
+        }
+
+        private void ReleaseGameplayKeysOnly()
+        {
+            var copy = new List<ushort>(_heldKeys);
+            _heldKeys.Clear();
             _pulseReleases.Clear();
-            if (_heldKeys.Count > 0)
-            {
-                var copy = new List<ushort>(_heldKeys);
-                _heldKeys.Clear();
-                foreach (ushort vk in copy)
-                    _emitter.KeyUp(vk);
-            }
+            foreach (ushort vk in copy)
+                _emitter.KeyUp(vk);
             if (_heldLmb) { _heldLmb = false; _emitter.MouseButton(false, false); }
             if (_heldRmb) { _heldRmb = false; _emitter.MouseButton(true, false); }
-            _sprintToggle = false;
+        }
+
+        internal void ReleaseAllInputs()
+        {
+            ReleaseGameplayKeysOnly();
+            _suppressedAfterCombo.Clear();
             _prevBack = false;
             _backComboUsed = false;
-            _prevL3 = _prevR3 = _prevRt = _prevX = false;
-            _prevComboLB = _prevComboRB = _prevComboA = _prevComboB = _prevComboX = _prevComboY = false;
+            _prevR3 = _prevRt = _prevA = false;
+            _prevComboLB = _prevComboRB = _prevComboA = _prevComboB = _prevComboX = _prevComboStart = false;
             _mouseRemX = _mouseRemY = 0f;
         }
 
@@ -916,10 +1266,12 @@ namespace GoldenReachLauncher
             try
             {
                 var vib = new XINPUT_VIBRATION { wLeftMotorSpeed = left, wRightMotorSpeed = right };
-                _xSetState((uint)s.XInputSlot, ref vib);
-                _rumbleSlot = s.XInputSlot;
-                _rumbleEndTickMs = nowMs + durationMs;
-                _rumbleActive = true;
+                if (_xSetState((uint)s.XInputSlot, ref vib) == 0)
+                {
+                    _rumbleSlot = s.XInputSlot;
+                    _rumbleEndTickMs = nowMs + durationMs;
+                    _rumbleActive = true;
+                }
             }
             catch { }
         }
@@ -945,16 +1297,16 @@ namespace GoldenReachLauncher
             }
         }
 
-        // Самотестирование без физического геймпада (вызывается из верификационного скрипта)
+        // Расширенное самотестирование (включая регрессию P0-01 фантомного геймпада!)
         private sealed class MockEmitter : IInputEmitter
         {
             public readonly List<string> Events = new List<string>();
             public int TotalDx;
             public int TotalDy;
-            public void KeyDown(ushort vk) { Events.Add("KD:" + vk); }
-            public void KeyUp(ushort vk) { Events.Add("KU:" + vk); }
-            public void MouseMove(int dx, int dy) { TotalDx += dx; TotalDy += dy; }
-            public void MouseButton(bool right, bool down) { Events.Add((right ? "R" : "L") + (down ? "D" : "U")); }
+            public bool KeyDown(ushort vk) { Events.Add("KD:" + vk); return true; }
+            public bool KeyUp(ushort vk) { Events.Add("KU:" + vk); return true; }
+            public bool MouseMove(int dx, int dy) { TotalDx += dx; TotalDy += dy; return true; }
+            public bool MouseButton(bool right, bool down) { Events.Add((right ? "R" : "L") + (down ? "D" : "U")); return true; }
         }
 
         public static string RunSelfTest()
@@ -963,63 +1315,82 @@ namespace GoldenReachLauncher
             if (Win32SendInputEmitter.StructSize != expectedSize)
                 throw new InvalidOperationException("INPUT size mismatch: " + Win32SendInputEmitter.StructSize);
 
-            var mock = new MockEmitter();
-            var bridge = new GamepadBridge("", mock);
-            bridge.VibrationEnabled = false;
+            // Тест 1 (P0-01): Фантомный Windows HID контроллер (wNumAxes=0, wNumButtons=0, wCaps=0) ДОЛЖЕН отклоняться!
+            var phantomCaps = new JOYCAPSW
+            {
+                wMid = 0x0DB0, wPid = 0x56D4, szPname = "Phantom HID",
+                wXmin = 0, wXmax = 65535, wYmin = 0, wYmax = 65535,
+                wNumAxes = 0, wNumButtons = 0, wCaps = 0,
+            };
+            var phantomInfo = new JOYINFOEX { dwXpos = 0, dwYpos = 0, dwPOV = 0 };
+            if (IsValidWinMmController(phantomCaps) || FromWinMm(phantomInfo, phantomCaps, 0).Connected)
+                throw new InvalidOperationException("P0-01 FAILED: phantom device accepted!");
 
-            // Тест 1: XInput левый стик + правый стик + A/RT
-            var s1 = FromXInputRaw(0x1000, 0, 220, 0, 28000, 24000, -16000, 0);
-            bridge.ProcessSnapshot(s1, 100);
-            if (!mock.Events.Contains("KD:" + VK_W) || !mock.Events.Contains("KD:" + VK_E) || !mock.Events.Contains("LD"))
-                throw new InvalidOperationException("Basic XInput mapping failed");
-            if (mock.TotalDx <= 0 || mock.TotalDy <= 0)
-                throw new InvalidOperationException("Right stick mouse move failed");
-
-            // Тест 2: Back + LB => F5 (и НЕ F1 при отпускании Back!)
-            mock.Events.Clear();
-            bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true }, 200);
-            bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true, LB = true }, 210);
-            bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = false, LB = false }, 220);
-            bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true }, 350);
-            if (!mock.Events.Contains("KD:" + VK_F5) || !mock.Events.Contains("KU:" + VK_F5))
-                throw new InvalidOperationException("Back+LB -> F5 failed");
-            if (mock.Events.Contains("KD:" + VK_F1))
-                throw new InvalidOperationException("Back+LB leaked F1 on release");
-
-            // Тест 3: Одиночное Back -> F1 при отпускании
-            mock.Events.Clear();
-            bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true }, 400);
-            bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = false }, 420);
-            bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true }, 550);
-            if (!mock.Events.Contains("KD:" + VK_F1) || !mock.Events.Contains("KU:" + VK_F1))
-                throw new InvalidOperationException("Single Back -> F1 failed");
-
-            // Тест 4: DualSense (PS5) WinMM HID маппинг
+            // Тест 2 (P1-02): DualSense (PS5) с центрированными U/V=32768 в покое НЕ зажимает LT/RT!
             var psCaps = new JOYCAPSW
             {
                 wMid = 0x054C, wPid = 0x0CE6,
                 wXmin = 0, wXmax = 65535, wYmin = 0, wYmax = 65535,
                 wZmin = 0, wZmax = 65535, wRmin = 0, wRmax = 65535,
                 wUmin = 0, wUmax = 65535, wVmin = 0, wVmax = 65535,
+                wNumAxes = 6, wNumButtons = 14,
+                wCaps = JOYCAPS_HASZ | JOYCAPS_HASR | JOYCAPS_HASU | JOYCAPS_HASV | JOYCAPS_HASPOV,
             };
-            var psInfo = new JOYINFOEX
+            var psIdle = new JOYINFOEX
             {
-                dwXpos = 32768, dwYpos = 0, dwZpos = 32768, dwRpos = 32768,
-                dwButtons = (1u << 1) | (1u << 7), // Cross (A) + R2 (RT)
-                dwPOV = 0, // Up
+                dwXpos = 32768, dwYpos = 32768, dwZpos = 32768, dwRpos = 32768,
+                dwUpos = 32768, dwVpos = 32768, dwPOV = 65535, dwButtons = 0,
             };
-            var psSnap = FromWinMm(psInfo, psCaps, 0);
-            if (!psSnap.DeviceLabel.Contains("DualSense") || !psSnap.A || psSnap.Rt < 0.9f || !psSnap.DUp || psSnap.Ly < 0.9f)
-                throw new InvalidOperationException("DualSense HID mapping failed");
+            var psIdleSnap = FromWinMm(psIdle, psCaps, 0);
+            if (!psIdleSnap.Connected || !psIdleSnap.IsNeutral() || psIdleSnap.Lt > 0f || psIdleSnap.Rt > 0f)
+                throw new InvalidOperationException("P1-02 FAILED: DualSense idle U/V=32768 triggered LT/RT!");
 
-            // Тест 5: ReleaseAllInputs отпускает зажатые клавиши
-            mock.Events.Clear();
-            bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Ly = 1f, Rt = 1f }, 600);
-            bridge.ReleaseAllInputs();
-            if (!mock.Events.Contains("KU:" + VK_W) || !mock.Events.Contains("LU"))
-                throw new InvalidOperationException("ReleaseAllInputs failed");
+            var mock = new MockEmitter();
+            using (var bridge = new GamepadBridge("", mock))
+            {
+                bridge.VibrationEnabled = false;
 
-            return "GAMEPAD_SELF_TEST_OK(INPUT=" + Win32SendInputEmitter.StructSize + ",DualSense=OK,Combos=OK)";
+                // Тест 3 (P1-08): Back + X -> Q, отпускаем Back ПЕРВЫМ — X НЕ должен нажать Enter!
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true }, 100);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true, X = true }, 110);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = false, X = true }, 120);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = false, X = false }, 130);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true }, 250);
+                if (!mock.Events.Contains("KD:" + VK_Q) || mock.Events.Contains("KD:" + VK_RETURN) || mock.Events.Contains("KD:" + VK_F1))
+                    throw new InvalidOperationException("P1-08 FAILED: Back+X leaked Enter or F1 on early Back release!");
+
+                // Тест 4 (P1-15): Back + Y удерживает Ctrl на всё время удержания (не 95мс импульс)
+                mock.Events.Clear();
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true, Y = true }, 300);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true, Y = true }, 800);
+                if (!mock.Events.Contains("KD:" + VK_CONTROL) || mock.Events.Contains("KU:" + VK_CONTROL))
+                    throw new InvalidOperationException("P1-15 FAILED: Back+Y did not hold Ctrl!");
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = false, Y = false }, 820);
+                if (!mock.Events.Contains("KU:" + VK_CONTROL))
+                    throw new InvalidOperationException("P1-15 FAILED: Ctrl not released!");
+
+                // Тест 5 (P1-09): LT + D-Pad = стрелки БЕЗ паразитного ПКМ
+                mock.Events.Clear();
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Lt = 1f, DDown = true }, 900);
+                if (!mock.Events.Contains("KD:" + VK_DOWN) || mock.Events.Contains("RD"))
+                    throw new InvalidOperationException("P1-09 FAILED: LT+DDown sent RMB or missed Down!");
+                bridge.ReleaseAllInputs();
+
+                // Тест 6 (P1-13): Режим Абордажа (Back + Start) -> LB=Left, Y=W, LT=Shift
+                mock.Events.Clear();
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, Back = true, Start = true }, 1000);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true }, 1020);
+                bridge.ProcessSnapshot(new GamepadSnapshot { Connected = true, LB = true, Y = true, Lt = 1f }, 1040);
+                if (!bridge.IsBoardingMode || !mock.Events.Contains("KD:" + VK_LEFT) || !mock.Events.Contains("KD:" + VK_W) || !mock.Events.Contains("KD:" + VK_SHIFT))
+                    throw new InvalidOperationException("P1-13 FAILED: Boarding mode mapping broken!");
+                bridge.ReleaseAllInputs();
+
+                // Тест 7: Проверка реального железа на этом ПК (фантом 0x0DB0:0x56D4 НЕ должен пройти!)
+                var liveHw = bridge.PollHardware(1200);
+                if (liveHw.Connected && liveHw.Backend == "WinMM" && liveHw.DeviceLabel.IndexOf("Microsoft", StringComparison.OrdinalIgnoreCase) >= 0)
+                    throw new InvalidOperationException("LIVE P0-01 FAILED: phantom Microsoft joystick leaked on this PC!");
+                return "GAMEPAD_V411_OK(INPUT=" + Win32SendInputEmitter.StructSize + ",AntiPhantom=OK,LiveConnected=" + liveHw.Connected + ",DualSenseIdle=OK,EarlyBackRelease=OK,CtrlHold=OK,Boarding=OK)";
+            }
         }
     }
 }

@@ -9,6 +9,7 @@ using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -16,10 +17,10 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Корсары II: Золотой Предел — Лаунчер")]
-[assembly: AssemblyDescription("Официальный лаунчер ремастера «Корсары II: Золотой Предел» (v4.1 — 4K Ultra HD & Gamepad)")]
+[assembly: AssemblyDescription("Официальный лаунчер ремастера «Корсары II: Золотой Предел» (v4.1.1 — 4K Ultra HD & Gamepad)")]
 [assembly: AssemblyProduct("Корсары II: Золотой Предел")]
-[assembly: AssemblyVersion("4.1.0.0")]
-[assembly: AssemblyFileVersion("4.1.0.0")]
+[assembly: AssemblyVersion("4.1.1.0")]
+[assembly: AssemblyFileVersion("4.1.1.0")]
 
 namespace GoldenReachLauncher
 {
@@ -35,7 +36,6 @@ namespace GoldenReachLauncher
         {
             try
             {
-                // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (HANDLE)-4
                 if (SetProcessDpiAwarenessContext(new IntPtr(-4)))
                     return;
             }
@@ -84,7 +84,10 @@ namespace GoldenReachLauncher
 
     internal sealed class LauncherForm : Form
     {
-        private const string CurrentVersion = "v4.1";
+        private const string CurrentVersion = "v4.1.1";
+        private const int BaseWidth = 780;
+        private const int BaseHeight = 656;
+        private const int WM_DPICHANGED = 0x02E0;
         private const long MaxPatchUncompressedBytes = 1500L * 1024L * 1024L;
         private const string ReleasesApiUrl = "https://api.github.com/repos/ZuyVladislav/corsairs-golden-reach/releases/latest";
         private const string ReleasesPageUrl = "https://github.com/ZuyVladislav/corsairs-golden-reach/releases";
@@ -92,6 +95,7 @@ namespace GoldenReachLauncher
         private static readonly HashSet<string> AllowedRootPatchFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Золотой Предел.exe",
+            "GoldenReach_Launcher.exe",
             "Настройки_Разрешения.bat",
             "GraphicsSettings.ps1",
             "КАК_ИГРАТЬ.txt",
@@ -103,6 +107,7 @@ namespace GoldenReachLauncher
         private static readonly Color BorderGold = Color.FromArgb(196, 154, 68);
         private static readonly Color AccentGold = Color.FromArgb(242, 202, 98);
         private static readonly Color AccentGreen = Color.FromArgb(118, 218, 148);
+        private static readonly Color AccentWarn = Color.FromArgb(245, 168, 92);
         private static readonly Color TextLight = Color.FromArgb(238, 234, 222);
         private static readonly Color TextMuted = Color.FromArgb(166, 178, 198);
         private static readonly Color BtnDark = Color.FromArgb(30, 44, 68);
@@ -113,9 +118,11 @@ namespace GoldenReachLauncher
         private readonly string _gameDir;
         private readonly string _isoPath;
         private readonly string _launcherIniPath;
-        private readonly float _dpi;
         private readonly GamepadBridge _gamepad;
         private readonly System.Windows.Forms.Timer _gamepadUiTimer;
+        private readonly ToolTip _toolTip;
+        private float _dpi;
+        private bool _rebuildingUi;
 
         private ComboBox _cmbUiScale;
         private ComboBox _cmbRender3D;
@@ -124,10 +131,11 @@ namespace GoldenReachLauncher
         private CheckBox _chkReshade;
         private CheckBox _chkGamepad;
         private CheckBox _chkVibration;
+        private ComboBox _cmbGamepadDevice;
         private ComboBox _cmbSensitivity;
         private Label _lblGamepadStatus;
         private Label _lblStatus;
-        private Label _lblReshadeHint;
+        private Label _lblRenderHint;
         private Button _btnPlay;
         private Button _btnApply;
         private Button _btnSaves;
@@ -139,20 +147,29 @@ namespace GoldenReachLauncher
         private bool _settingsDirty;
         private bool _loadingUi;
 
-        // 100% проверенные широкоформатные UI-режимы (без поломки глобальной карты и STATUS.dll)
+        // Текущий список опций устройств в выпадашке геймпада (Key -> Label)
+        private readonly List<Tuple<string, string>> _deviceOptions = new List<Tuple<string, string>>();
+        private string _selectedDeviceKey = "AUTO";
+        private string _custom3DRes;
+        private string _custom3DAa;
+        private string _custom3DVram;
+
         private readonly Tuple<string, int, int>[] _uiScales = new[]
         {
             Tuple.Create("1600 x 900  (16:9 HD+ — Монитор, рекомендуется)", 1600, 900),
             Tuple.Create("1280 x 720  (16:9 — Крупный UI для 4K-ТВ / ноутбука)", 1280, 720),
         };
 
-        // Независимые 3D-пресеты dgVoodoo2: (Метка, dgVoodoo Resolution, Antialiasing, VRAM)
+        // Независимые 3D-пресеты [DirectX]: (Метка, Resolution, Antialiasing, VRAM)
+        // Для "AUTO" Antialiasing подбирается по текущему экрану (4x на 4K / 8x до 2K).
         private readonly Tuple<string, string, string, string>[] _render3DPresets = new[]
         {
-            Tuple.Create("Авто (родное разрешение экрана)  •  8x MSAA", "max", "8x", "2048"),
-            Tuple.Create("Full HD 1080p  (1920 x 1080)  •  8x MSAA", "1920x1080", "8x", "2048"),
-            Tuple.Create("2K QHD 1440p  (2560 x 1440)  •  8x MSAA", "2560x1440", "8x", "2048"),
+            Tuple.Create("Авто (по экрану: 4x на 4K / 8x до 2K)", "max", "AUTO", "1024"),
+            Tuple.Create("Full HD 1080p  (1920 x 1080)  •  8x MSAA", "1920x1080", "8x", "1024"),
+            Tuple.Create("2K QHD 1440p  (2560 x 1440)  •  8x MSAA", "2560x1440", "8x", "1024"),
             Tuple.Create("4K Ultra HD 2160p  (3840 x 2160)  •  4x MSAA", "3840x2160", "4x", "2048"),
+            Tuple.Create("4K Лёгкий 2160p  (3840 x 2160)  •  2x MSAA", "3840x2160", "2x", "1024"),
+            Tuple.Create("4K Макс. FPS 2160p  (3840 x 2160)  •  без MSAA", "3840x2160", "off", "1024"),
         };
 
         private readonly Tuple<string, int>[] _sensitivities = new[]
@@ -170,19 +187,21 @@ namespace GoldenReachLauncher
             _gameDir = ResolveGameDir(_rootDir);
             _isoPath = ResolveIsoPath(_rootDir);
             _launcherIniPath = Path.Combine(_rootDir, "GoldenReach_Launcher.ini");
+            _toolTip = new ToolTip { AutoPopDelay = 8000, InitialDelay = 300 };
 
+            _dpi = ComputeSafeDpiScale(96f);
             using (Graphics g = CreateGraphics())
-                _dpi = Math.Max(1.0f, Math.Min(2.5f, g.DpiX / 96f));
+                _dpi = ComputeSafeDpiScale(g.DpiX);
 
             Text = "Корсары II: Золотой Предел — Лаунчер " + CurrentVersion;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(S(780), S(626));
+            ClientSize = new Size(S(BaseWidth), S(BaseHeight));
             BackColor = BgDark;
             ForeColor = TextLight;
-            Font = MakeFont("Segoe UI", 9.2f, FontStyle.Regular);
+            Font = MakeFont("Segoe UI", 9.1f, FontStyle.Regular);
             DoubleBuffered = true;
 
             try
@@ -216,6 +235,77 @@ namespace GoldenReachLauncher
             UpdateGamepadStatusLabel();
         }
 
+        private float ComputeSafeDpiScale(float rawDpi)
+        {
+            float scale = Math.Max(1.0f, Math.Min(2.25f, rawDpi / 96f));
+            try
+            {
+                Rectangle wa = Screen.FromControl(this).WorkingArea;
+                // Гарантируем, что форма полностью помещается на экран (1366x768@125%, 1080p@200%, P1-25)
+                float maxW = (wa.Width - 36f) / (float)BaseWidth;
+                float maxH = (wa.Height - 56f) / (float)BaseHeight;
+                float cap = Math.Min(maxW, maxH);
+                if (cap > 0.75f && scale > cap)
+                    scale = cap;
+            }
+            catch { }
+            return Math.Max(0.80f, scale);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == WM_DPICHANGED && !_rebuildingUi)
+            {
+                int newDpiX = m.WParam.ToInt32() & 0xFFFF;
+                float nextScale = ComputeSafeDpiScale(newDpiX);
+                if (Math.Abs(nextScale - _dpi) >= 0.05f)
+                    RebuildForDpi(nextScale);
+            }
+        }
+
+        private void RebuildForDpi(float nextScale)
+        {
+            _rebuildingUi = true;
+            try
+            {
+                int uiIdx = _cmbUiScale != null ? _cmbUiScale.SelectedIndex : 0;
+                int r3dIdx = _cmbRender3D != null ? _cmbRender3D.SelectedIndex : 0;
+                bool fs = _rbFullscreen == null || _rbFullscreen.Checked;
+                bool rs = _chkReshade == null || _chkReshade.Checked;
+                bool gp = _chkGamepad != null && _chkGamepad.Checked;
+                bool vib = _chkVibration == null || _chkVibration.Checked;
+                int sensIdx = _cmbSensitivity != null ? _cmbSensitivity.SelectedIndex : 2;
+                bool dirty = _settingsDirty;
+
+                _dpi = nextScale;
+                SuspendLayout();
+                Controls.Clear();
+                ClientSize = new Size(S(BaseWidth), S(BaseHeight));
+                Font = MakeFont("Segoe UI", 9.1f, FontStyle.Regular);
+                BuildUi();
+                _loadingUi = true;
+                try
+                {
+                    LoadCurrentSettings();
+                    if (uiIdx >= 0 && uiIdx < _cmbUiScale.Items.Count) _cmbUiScale.SelectedIndex = uiIdx;
+                    if (r3dIdx >= 0 && r3dIdx < _cmbRender3D.Items.Count) _cmbRender3D.SelectedIndex = r3dIdx;
+                    _rbFullscreen.Checked = fs;
+                    _rbWindowed.Checked = !fs;
+                    if (_chkReshade.Enabled) _chkReshade.Checked = rs;
+                    _chkGamepad.Checked = gp;
+                    _chkVibration.Checked = vib;
+                    if (sensIdx >= 0 && sensIdx < _cmbSensitivity.Items.Count) _cmbSensitivity.SelectedIndex = sensIdx;
+                    _settingsDirty = dirty;
+                }
+                finally { _loadingUi = false; }
+                ResumeLayout(true);
+                UpdateRenderHint();
+                UpdateGamepadStatusLabel();
+            }
+            finally { _rebuildingUi = false; }
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (_gamepadUiTimer != null)
@@ -225,6 +315,8 @@ namespace GoldenReachLauncher
             }
             if (_gamepad != null)
                 _gamepad.Dispose();
+            if (_toolTip != null)
+                _toolTip.Dispose();
             base.OnFormClosing(e);
         }
 
@@ -276,9 +368,7 @@ namespace GoldenReachLauncher
                 if (resName != null)
                 {
                     using (Stream st = asm.GetManifestResourceStream(resName))
-                    {
                         if (st != null) return Image.FromStream(st);
-                    }
                 }
             }
             catch { }
@@ -290,7 +380,7 @@ namespace GoldenReachLauncher
             var header = new Panel
             {
                 Location = new Point(0, 0),
-                Size = new Size(S(780), S(204)),
+                Size = new Size(S(BaseWidth), S(200)),
                 BackColor = Color.FromArgb(14, 24, 40),
             };
             header.Paint += (s, e) =>
@@ -308,23 +398,23 @@ namespace GoldenReachLauncher
                 using (var pen = new Pen(BorderGold, Math.Max(1f, S(2))))
                     g.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
 
-                using (var fTitle = MakeFont("Georgia", 23.5f, FontStyle.Bold))
-                using (var fSub = MakeFont("Segoe UI", 10.0f, FontStyle.Regular))
+                using (var fTitle = MakeFont("Georgia", 23.0f, FontStyle.Bold))
+                using (var fSub = MakeFont("Segoe UI", 9.8f, FontStyle.Regular))
                 using (var bShadow = new SolidBrush(Color.FromArgb(205, 0, 0, 0)))
                 using (var bGold = new SolidBrush(AccentGold))
                 using (var bSub = new SolidBrush(TextLight))
                 {
                     string sub = "Definitive Edition " + CurrentVersion + "  •  4K Ultra HD 3D  •  Геймпад  •  100% русская озвучка";
-                    g.DrawString("КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ", fTitle, bShadow, S(26), S(122));
-                    g.DrawString("КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ", fTitle, bGold, S(24), S(120));
-                    g.DrawString(sub, fSub, bShadow, S(27), S(167));
-                    g.DrawString(sub, fSub, bSub, S(26), S(166));
+                    g.DrawString("КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ", fTitle, bShadow, S(26), S(118));
+                    g.DrawString("КОРСАРЫ II: ЗОЛОТОЙ ПРЕДЕЛ", fTitle, bGold, S(24), S(116));
+                    g.DrawString(sub, fSub, bShadow, S(27), S(163));
+                    g.DrawString(sub, fSub, bSub, S(26), S(162));
                 }
             };
             Controls.Add(header);
 
             // Левая карточка: Графика, 4K и ReShade
-            var leftCard = CreateCard(new Point(S(22), S(220)), new Size(S(392), S(254)), "ГРАФИКА, 4K ULTRA HD И RESHADE");
+            var leftCard = CreateCard(new Point(S(22), S(214)), new Size(S(392), S(258)), "ГРАФИКА, 4K ULTRA HD И RESHADE");
             Controls.Add(leftCard);
 
             var lblUi = new Label
@@ -336,31 +426,31 @@ namespace GoldenReachLauncher
             };
             leftCard.Controls.Add(lblUi);
 
-            _cmbUiScale = CreateDarkCombo(new Point(S(16), S(56)), new Size(S(360), S(26)));
+            _cmbUiScale = CreateDarkCombo(new Point(S(16), S(55)), new Size(S(360), S(26)));
             foreach (var r in _uiScales) _cmbUiScale.Items.Add(r.Item1);
             _cmbUiScale.SelectedIndex = 0;
-            _cmbUiScale.SelectedIndexChanged += MarkSettingsDirty;
+            _cmbUiScale.SelectedIndexChanged += OnGraphicsOptionChanged;
             leftCard.Controls.Add(_cmbUiScale);
 
             var lbl3d = new Label
             {
-                Text = "Качество 3D-рендера (поддержка 4K-мониторов и 4K-ТВ):",
-                Location = new Point(S(16), S(88)),
+                Text = "Внутренний 3D-рендер (dgVoodoo2 [DirectX]):",
+                Location = new Point(S(16), S(87)),
                 Size = new Size(S(360), S(18)),
                 ForeColor = TextMuted,
             };
             leftCard.Controls.Add(lbl3d);
 
-            _cmbRender3D = CreateDarkCombo(new Point(S(16), S(109)), new Size(S(360), S(26)));
+            _cmbRender3D = CreateDarkCombo(new Point(S(16), S(107)), new Size(S(360), S(26)));
             foreach (var r in _render3DPresets) _cmbRender3D.Items.Add(r.Item1);
             _cmbRender3D.SelectedIndex = 0;
-            _cmbRender3D.SelectedIndexChanged += MarkSettingsDirty;
+            _cmbRender3D.SelectedIndexChanged += OnGraphicsOptionChanged;
             leftCard.Controls.Add(_cmbRender3D);
 
             _rbFullscreen = new RadioButton
             {
                 Text = "Полноэкранный (без рамок)",
-                Location = new Point(S(16), S(144)),
+                Location = new Point(S(16), S(142)),
                 Size = new Size(S(216), S(22)),
                 ForeColor = TextLight,
                 Checked = true,
@@ -368,46 +458,46 @@ namespace GoldenReachLauncher
             _rbWindowed = new RadioButton
             {
                 Text = "Оконный режим",
-                Location = new Point(S(236), S(144)),
+                Location = new Point(S(236), S(142)),
                 Size = new Size(S(142), S(22)),
                 ForeColor = TextLight,
             };
-            _rbFullscreen.CheckedChanged += MarkSettingsDirty;
-            _rbWindowed.CheckedChanged += MarkSettingsDirty;
+            _rbFullscreen.CheckedChanged += OnGraphicsOptionChanged;
+            _rbWindowed.CheckedChanged += OnGraphicsOptionChanged;
             leftCard.Controls.Add(_rbFullscreen);
             leftCard.Controls.Add(_rbWindowed);
 
             _chkReshade = new CheckBox
             {
                 Text = "ReShade 6.8 (Bloom, CAS-резкость, цветокоррекция)",
-                Location = new Point(S(16), S(172)),
+                Location = new Point(S(16), S(170)),
                 Size = new Size(S(362), S(22)),
                 ForeColor = AccentGold,
                 Checked = true,
             };
-            _chkReshade.CheckedChanged += MarkSettingsDirty;
+            _chkReshade.CheckedChanged += OnGraphicsOptionChanged;
             leftCard.Controls.Add(_chkReshade);
 
-            _lblReshadeHint = new Label
+            _lblRenderHint = new Label
             {
-                Text = "Для 4K-ТВ с дивана выберите UI 1280x720 + 4K Ultra HD 3D.",
-                Location = new Point(S(16), S(195)),
-                Size = new Size(S(360), S(17)),
+                Text = "",
+                Location = new Point(S(16), S(193)),
+                Size = new Size(S(360), S(18)),
                 ForeColor = TextMuted,
-                Font = MakeFont("Segoe UI", 8.2f, FontStyle.Regular),
+                Font = MakeFont("Segoe UI", 8.1f, FontStyle.Regular),
             };
-            leftCard.Controls.Add(_lblReshadeHint);
+            leftCard.Controls.Add(_lblRenderHint);
 
-            _btnApply = CreateActionButton("Сохранить настройки", new Point(S(16), S(214)), new Size(S(360), S(30)), false);
+            _btnApply = CreateActionButton("Сохранить настройки", new Point(S(16), S(216)), new Size(S(360), S(30)), false);
             _btnApply.Click += OnApplySettings;
             leftCard.Controls.Add(_btnApply);
 
             // Правая карточка: Запуск и обслуживание
-            var rightCard = CreateCard(new Point(S(428), S(220)), new Size(S(330), S(254)), "ЗАПУСК И ОБСЛУЖИВАНИЕ");
+            var rightCard = CreateCard(new Point(S(428), S(214)), new Size(S(330), S(258)), "ЗАПУСК И ОБСЛУЖИВАНИЕ");
             Controls.Add(rightCard);
 
             _btnPlay = CreateActionButton("▶   ИГРАТЬ В ЗОЛОТОЙ ПРЕДЕЛ", new Point(S(16), S(38)), new Size(S(298), S(54)), true);
-            _btnPlay.Font = MakeFont("Segoe UI", 11.2f, FontStyle.Bold);
+            _btnPlay.Font = MakeFont("Segoe UI", 11.1f, FontStyle.Bold);
             _btnPlay.Click += OnPlayClicked;
             rightCard.Controls.Add(_btnPlay);
 
@@ -430,25 +520,26 @@ namespace GoldenReachLauncher
             var lblTip = new Label
             {
                 Text = "Не закрывайте лаунчер, если играете с геймпада.",
-                Location = new Point(S(16), S(229)),
+                Location = new Point(S(16), S(231)),
                 Size = new Size(S(298), S(17)),
                 ForeColor = TextMuted,
-                Font = MakeFont("Segoe UI", 8.2f, FontStyle.Regular),
+                Font = MakeFont("Segoe UI", 8.1f, FontStyle.Regular),
                 TextAlign = ContentAlignment.MiddleCenter,
             };
             rightCard.Controls.Add(lblTip);
 
-            // Нижняя карточка на всю ширину: Встроенный геймпад
-            var gpCard = CreateCard(new Point(S(22), S(486)), new Size(S(736), S(98)), "ГЕЙМПАД (XBOX / PLAYSTATION DUALSENSE & DS4 / USB)");
+            // Нижняя карточка: Встроенный геймпад с выбором контроллера
+            var gpCard = CreateCard(new Point(S(22), S(484)), new Size(S(736), S(130)), "ГЕЙМПАД (XBOX / XINPUT • PLAYSTATION / USB WINMM)");
             Controls.Add(gpCard);
 
+            // Безопасный дефолт (P0-01): выключен, пока пользователь явно не включит
             _chkGamepad = new CheckBox
             {
                 Text = "Включить управление с геймпада во время игры",
                 Location = new Point(S(16), S(36)),
                 Size = new Size(S(318), S(22)),
                 ForeColor = TextLight,
-                Checked = true,
+                Checked = false,
             };
             _chkGamepad.CheckedChanged += OnGamepadOptionChanged;
             gpCard.Controls.Add(_chkGamepad);
@@ -457,7 +548,7 @@ namespace GoldenReachLauncher
             {
                 Text = "Вибрация (XInput)",
                 Location = new Point(S(342), S(36)),
-                Size = new Size(S(140), S(22)),
+                Size = new Size(S(138), S(22)),
                 ForeColor = TextLight,
                 Checked = true,
             };
@@ -479,30 +570,45 @@ namespace GoldenReachLauncher
             _cmbSensitivity.SelectedIndexChanged += OnGamepadOptionChanged;
             gpCard.Controls.Add(_cmbSensitivity);
 
-            _lblGamepadStatus = new Label
+            var lblDev = new Label
             {
-                Text = "○ Поиск геймпада...",
-                Location = new Point(S(16), S(66)),
-                Size = new Size(S(480), S(22)),
+                Text = "Контроллер:",
+                Location = new Point(S(16), S(68)),
+                Size = new Size(S(84), S(18)),
                 ForeColor = TextMuted,
-                Font = MakeFont("Segoe UI", 8.8f, FontStyle.Regular),
-                TextAlign = ContentAlignment.MiddleLeft,
             };
-            gpCard.Controls.Add(_lblGamepadStatus);
+            gpCard.Controls.Add(lblDev);
 
-            _btnGamepadMap = CreateActionButton("Схема кнопок геймпада", new Point(S(528), S(62)), new Size(S(192), S(27)), false);
-            _btnGamepadMap.Font = MakeFont("Segoe UI", 8.8f, FontStyle.Regular);
+            _cmbGamepadDevice = CreateDarkCombo(new Point(S(102), S(64)), new Size(S(410), S(24)));
+            RefreshDeviceCombo(new List<GamepadDeviceInfo>());
+            _cmbGamepadDevice.SelectedIndexChanged += OnGamepadOptionChanged;
+            gpCard.Controls.Add(_cmbGamepadDevice);
+
+            _btnGamepadMap = CreateActionButton("Схема кнопок геймпада", new Point(S(528), S(63)), new Size(S(192), S(27)), false);
+            _btnGamepadMap.Font = MakeFont("Segoe UI", 8.6f, FontStyle.Regular);
             _btnGamepadMap.Click += OnShowGamepadMap;
             gpCard.Controls.Add(_btnGamepadMap);
 
-            // Строка статуса внизу
+            _lblGamepadStatus = new Label
+            {
+                Text = "○ Геймпад отключён (отметьте галочку выше при подключённом контроллере).",
+                Location = new Point(S(16), S(97)),
+                Size = new Size(S(704), S(22)),
+                ForeColor = TextMuted,
+                Font = MakeFont("Segoe UI", 8.6f, FontStyle.Regular),
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
+            };
+            gpCard.Controls.Add(_lblGamepadStatus);
+
             _lblStatus = new Label
             {
-                Location = new Point(S(22), S(590)),
+                Location = new Point(S(22), S(620)),
                 Size = new Size(S(736), S(28)),
                 ForeColor = TextMuted,
-                Font = MakeFont("Segoe UI", 8.8f, FontStyle.Regular),
+                Font = MakeFont("Segoe UI", 8.7f, FontStyle.Regular),
                 TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
             };
             Controls.Add(_lblStatus);
         }
@@ -520,9 +626,74 @@ namespace GoldenReachLauncher
             };
         }
 
-        private void MarkSettingsDirty(object sender, EventArgs e)
+        private void OnGraphicsOptionChanged(object sender, EventArgs e)
         {
-            if (!_loadingUi) _settingsDirty = true;
+            if (_loadingUi) return;
+            _settingsDirty = true;
+            UpdateRenderHint();
+        }
+
+        private void UpdateRenderHint()
+        {
+            if (_lblRenderHint == null || _cmbRender3D == null) return;
+            Rectangle scr = Screen.FromControl(this).Bounds;
+            int idx = Math.Max(0, _cmbRender3D.SelectedIndex);
+            bool is4k = idx >= 3 && idx < _render3DPresets.Length;
+            if (is4k && (scr.Width < 3840 || scr.Height < 2160))
+            {
+                _lblRenderHint.ForeColor = AccentWarn;
+                _lblRenderHint.Text = string.Format("Экран {0}x{1}: 4K будет работать как SSAA-сглаживание с доп. нагрузкой.", scr.Width, scr.Height);
+            }
+            else if (is4k)
+            {
+                _lblRenderHint.ForeColor = AccentGreen;
+                _lblRenderHint.Text = string.Format("4K-экран {0}x{1}: нативный 4K 3D (для дивана выберите UI 1280x720).", scr.Width, scr.Height);
+            }
+            else
+            {
+                _lblRenderHint.ForeColor = TextMuted;
+                _lblRenderHint.Text = string.Format("Экран: {0}x{1} • Лимит 60 FPS • ReShade: ScrollLock", scr.Width, scr.Height);
+            }
+        }
+
+        private void RefreshDeviceCombo(List<GamepadDeviceInfo> detected)
+        {
+            var next = new List<Tuple<string, string>>
+            {
+                Tuple.Create("AUTO", "Авто (приоритет Xbox / XInput, затем валидный WinMM)"),
+                Tuple.Create("XINPUT_ONLY", "Только Xbox / XInput (игнорировать WinMM)"),
+            };
+            foreach (var d in detected)
+                next.Add(Tuple.Create(d.Key, d.Label));
+
+            bool same = next.Count == _deviceOptions.Count;
+            if (same)
+            {
+                for (int i = 0; i < next.Count; i++)
+                {
+                    if (!string.Equals(next[i].Item1, _deviceOptions[i].Item1, StringComparison.Ordinal) ||
+                        !string.Equals(next[i].Item2, _deviceOptions[i].Item2, StringComparison.Ordinal))
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if (same && _cmbGamepadDevice.Items.Count == next.Count) return;
+
+            bool prevLoading = _loadingUi;
+            _loadingUi = true;
+            try
+            {
+                _deviceOptions.Clear();
+                _deviceOptions.AddRange(next);
+                _cmbGamepadDevice.Items.Clear();
+                foreach (var opt in _deviceOptions)
+                    _cmbGamepadDevice.Items.Add(opt.Item2);
+                int sel = _deviceOptions.FindIndex(o => string.Equals(o.Item1, _selectedDeviceKey, StringComparison.OrdinalIgnoreCase));
+                _cmbGamepadDevice.SelectedIndex = sel >= 0 ? sel : 0;
+            }
+            finally { _loadingUi = prevLoading; }
         }
 
         private Panel CreateCard(Point loc, Size size, string title)
@@ -533,7 +704,7 @@ namespace GoldenReachLauncher
                 e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                 using (var pen = new Pen(Color.FromArgb(95, BorderGold), 1f))
                     e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
-                using (var f = MakeFont("Segoe UI", 8.3f, FontStyle.Bold))
+                using (var f = MakeFont("Segoe UI", 8.2f, FontStyle.Bold))
                 using (var br = new SolidBrush(AccentGold))
                     e.Graphics.DrawString(title, f, br, S(15), S(9));
                 using (var pen2 = new Pen(Color.FromArgb(60, BorderGold), 1f))
@@ -564,13 +735,18 @@ namespace GoldenReachLauncher
         {
             _lblStatus.ForeColor = isError ? Color.FromArgb(245, 128, 120) : TextMuted;
             _lblStatus.Text = msg;
+            _toolTip.SetToolTip(_lblStatus, msg);
         }
 
         private void OnGamepadOptionChanged(object sender, EventArgs e)
         {
             if (_loadingUi) return;
+            if (_cmbGamepadDevice != null && _cmbGamepadDevice.SelectedIndex >= 0 && _cmbGamepadDevice.SelectedIndex < _deviceOptions.Count)
+                _selectedDeviceKey = _deviceOptions[_cmbGamepadDevice.SelectedIndex].Item1;
             ApplyGamepadBridgeOptions();
-            SaveLauncherIni();
+            string saveErr;
+            if (!TrySaveLauncherIni(out saveErr))
+                SetStatus("Не удалось сохранить настройки геймпада: " + saveErr, true);
             UpdateGamepadStatusLabel();
         }
 
@@ -579,6 +755,7 @@ namespace GoldenReachLauncher
             if (_gamepad == null) return;
             _gamepad.Enabled = _chkGamepad.Checked;
             _gamepad.VibrationEnabled = _chkVibration.Checked;
+            _gamepad.PreferredDeviceKey = _selectedDeviceKey;
             int sensIdx = Math.Max(0, Math.Min(_sensitivities.Length - 1, _cmbSensitivity.SelectedIndex));
             _gamepad.SensitivityPercent = _sensitivities[sensIdx].Item2;
         }
@@ -591,26 +768,49 @@ namespace GoldenReachLauncher
         private void UpdateGamepadStatusLabel()
         {
             if (_gamepad == null || _lblGamepadStatus == null) return;
+            bool conn, armed;
+            string label, key, err;
+            List<GamepadDeviceInfo> devs;
+            _gamepad.GetStatusSnapshot(out conn, out label, out key, out armed, out err, out devs);
+            RefreshDeviceCombo(devs);
+
+            string text;
             if (!_chkGamepad.Checked)
             {
                 _lblGamepadStatus.ForeColor = TextMuted;
-                _lblGamepadStatus.Text = "○ Геймпад отключён (включите галочку выше для автоопределения).";
-                return;
+                text = devs.Count > 0
+                    ? ("○ Геймпад отключён (обнаружено контроллеров: " + devs.Count + " — отметьте галочку выше).")
+                    : "○ Геймпад отключён (подключите Xbox / DualSense / USB-контроллер и включите галочку).";
             }
-            var st = _gamepad.GetConnectionStatus();
-            if (st.Item1)
+            else if (!string.IsNullOrEmpty(err))
+            {
+                _lblGamepadStatus.ForeColor = Color.FromArgb(245, 128, 120);
+                text = "⚠ " + err;
+            }
+            else if (conn)
             {
                 _lblGamepadStatus.ForeColor = AccentGreen;
-                string suffix = _gamepad.IsGameFocused
-                    ? (_gamepad.IsPrecisionMode ? "  •  Активен в игре (точный курсор)" : "  •  Активен в игре")
-                    : "  •  Готов (активируется в окне игры)";
-                _lblGamepadStatus.Text = "● Подключён: " + st.Item2 + suffix;
+                string mode = "";
+                if (_gamepad.IsGameFocused)
+                {
+                    if (!armed) mode = "  •  Отпустите стики/кнопки для активации";
+                    else if (_gamepad.IsBoardingMode) mode = "  •  Активен [РЕЖИМ АБОРДАЖА]";
+                    else if (_gamepad.IsPrecisionMode) mode = "  •  Активен (точный курсор)";
+                    else mode = "  •  Активен в игре";
+                }
+                else
+                {
+                    mode = "  •  Готов (активируется при фокусе игры)";
+                }
+                text = "● Подключён: " + label + mode;
             }
             else
             {
                 _lblGamepadStatus.ForeColor = TextMuted;
-                _lblGamepadStatus.Text = "○ Геймпад не обнаружен — подключите Xbox / DualSense / DualShock / USB.";
+                text = "○ Валидный геймпад не обнаружен — подключите Xbox / XInput или USB-контроллер.";
             }
+            _lblGamepadStatus.Text = text;
+            _toolTip.SetToolTip(_lblGamepadStatus, text);
         }
 
         private void LoadLauncherIni()
@@ -620,10 +820,12 @@ namespace GoldenReachLauncher
             {
                 string txt = File.ReadAllText(_launcherIniPath, Encoding.UTF8);
                 var mEn = Regex.Match(txt, @"(?mi)^GamepadEnabled\s*=\s*(\S+)");
-                if (mEn.Success) _chkGamepad.Checked = !string.Equals(mEn.Groups[1].Value, "0") && !string.Equals(mEn.Groups[1].Value, "false", StringComparison.OrdinalIgnoreCase);
+                if (mEn.Success)
+                    _chkGamepad.Checked = string.Equals(mEn.Groups[1].Value, "1") || string.Equals(mEn.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase);
 
                 var mVib = Regex.Match(txt, @"(?mi)^GamepadVibration\s*=\s*(\S+)");
-                if (mVib.Success) _chkVibration.Checked = !string.Equals(mVib.Groups[1].Value, "0") && !string.Equals(mVib.Groups[1].Value, "false", StringComparison.OrdinalIgnoreCase);
+                if (mVib.Success)
+                    _chkVibration.Checked = !string.Equals(mVib.Groups[1].Value, "0") && !string.Equals(mVib.Groups[1].Value, "false", StringComparison.OrdinalIgnoreCase);
 
                 var mSens = Regex.Match(txt, @"(?mi)^GamepadSensitivity\s*=\s*(\d+)");
                 int sv;
@@ -632,39 +834,77 @@ namespace GoldenReachLauncher
                     int idx = Array.FindIndex(_sensitivities, x => x.Item2 == sv);
                     if (idx >= 0) _cmbSensitivity.SelectedIndex = idx;
                 }
+
+                var mDev = Regex.Match(txt, @"(?mi)^GamepadDevice\s*=\s*(\S+)");
+                if (mDev.Success)
+                    _selectedDeviceKey = mDev.Groups[1].Value.Trim();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                SetStatus("Не удалось прочитать GoldenReach_Launcher.ini: " + ex.Message, true);
+            }
         }
 
-        private void SaveLauncherIni()
+        internal static bool WriteAtomicUtf8(string path, string content, out string error)
         {
+            error = null;
+            string tmp = path + ".tmp-" + Guid.NewGuid().ToString("N");
             try
             {
-                int sensIdx = Math.Max(0, Math.Min(_sensitivities.Length - 1, _cmbSensitivity.SelectedIndex));
-                string content =
-                    "[Launcher]\r\n" +
-                    "GamepadEnabled=" + (_chkGamepad.Checked ? "1" : "0") + "\r\n" +
-                    "GamepadVibration=" + (_chkVibration.Checked ? "1" : "0") + "\r\n" +
-                    "GamepadSensitivity=" + _sensitivities[sensIdx].Item2 + "\r\n";
-                File.WriteAllText(_launcherIniPath, content, new UTF8Encoding(false));
+                byte[] data = new UTF8Encoding(false).GetBytes(content);
+                File.WriteAllBytes(tmp, data);
+                if (File.Exists(path))
+                    File.Replace(tmp, path, null);
+                else
+                    File.Move(tmp, path);
+                return true;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
+        }
+
+        private bool TrySaveLauncherIni(out string error)
+        {
+            int sensIdx = Math.Max(0, Math.Min(_sensitivities.Length - 1, _cmbSensitivity.SelectedIndex));
+            string content =
+                "[Launcher]\r\n" +
+                "GamepadEnabled=" + (_chkGamepad.Checked ? "1" : "0") + "\r\n" +
+                "GamepadVibration=" + (_chkVibration.Checked ? "1" : "0") + "\r\n" +
+                "GamepadSensitivity=" + _sensitivities[sensIdx].Item2 + "\r\n" +
+                "GamepadDevice=" + (_selectedDeviceKey ?? "AUTO") + "\r\n";
+            return WriteAtomicUtf8(_launcherIniPath, content, out error);
         }
 
         private bool IsGameRunning()
         {
             string engineExe = Path.Combine(_gameDir, "ENGINE.exe");
-            foreach (Process p in Process.GetProcessesByName("ENGINE"))
+            Process[] list = Process.GetProcessesByName("ENGINE");
+            try
             {
-                try
+                foreach (Process p in list)
                 {
-                    if (p.MainModule != null &&
-                        string.Equals(p.MainModule.FileName, engineExe, StringComparison.OrdinalIgnoreCase))
-                        return true;
+                    try
+                    {
+                        if (p.MainModule != null &&
+                            string.Equals(p.MainModule.FileName, engineExe, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                    catch { return true; }
                 }
-                catch { return true; }
+                return false;
             }
-            return false;
+            finally
+            {
+                foreach (Process p in list)
+                    try { p.Dispose(); } catch { }
+            }
         }
 
         private void LoadCurrentSettings()
@@ -697,25 +937,70 @@ namespace GoldenReachLauncher
                 if (File.Exists(dgPath))
                 {
                     string dg = ReadLatin1(dgPath);
-                    var mFs = Regex.Match(dg, @"(?mi)^[ \t]*FullScreenMode[ \t]*=[ \t]*(\S+)");
-                    bool fs = !mFs.Success || !string.Equals(mFs.Groups[1].Value, "false", StringComparison.OrdinalIgnoreCase);
+                    string fsVal = ReadSectionKey(dg, "General", "FullScreenMode", "true");
+                    bool fs = !string.Equals(fsVal, "false", StringComparison.OrdinalIgnoreCase);
                     _rbFullscreen.Checked = fs;
                     _rbWindowed.Checked = !fs;
 
-                    // Читаем секцию [DirectX] -> Resolution (чтобы не спутать с [Glide])
-                    string dxRes = ReadDirectXKey(dg, "Resolution", "max");
-                    int rIdx = Array.FindIndex(_render3DPresets, p => string.Equals(p.Item2, dxRes, StringComparison.OrdinalIgnoreCase));
-                    _cmbRender3D.SelectedIndex = rIdx >= 0 ? rIdx : 0;
+                    string dxRes = ReadSectionKey(dg, "DirectX", "Resolution", "max");
+                    string dxAa = ReadSectionKey(dg, "DirectX", "Antialiasing", "4x");
+                    string dxVram = ReadSectionKey(dg, "DirectX", "VRAM", "1024");
+
+                    // Очищаем возможный старый пользовательский пункт
+                    while (_cmbRender3D.Items.Count > _render3DPresets.Length)
+                        _cmbRender3D.Items.RemoveAt(_cmbRender3D.Items.Count - 1);
+                    _custom3DRes = _custom3DAa = _custom3DVram = null;
+
+                    int matched = -1;
+                    if (string.Equals(dxRes, "max", StringComparison.OrdinalIgnoreCase) &&
+                        (string.Equals(dxAa, "4x", StringComparison.OrdinalIgnoreCase) || string.Equals(dxAa, "8x", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        matched = 0;
+                    }
+                    else
+                    {
+                        for (int i = 1; i < _render3DPresets.Length; i++)
+                        {
+                            if (string.Equals(_render3DPresets[i].Item2, dxRes, StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(_render3DPresets[i].Item3, dxAa, StringComparison.OrdinalIgnoreCase))
+                            {
+                                matched = i;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (matched >= 0)
+                    {
+                        _cmbRender3D.SelectedIndex = matched;
+                    }
+                    else
+                    {
+                        // P1-20: показываем пользовательский профиль без скрытой подмены
+                        _custom3DRes = dxRes;
+                        _custom3DAa = dxAa;
+                        _custom3DVram = dxVram;
+                        _cmbRender3D.Items.Add(string.Format("Пользовательский ({0}, MSAA: {1}, VRAM: {2})", dxRes, dxAa, dxVram));
+                        _cmbRender3D.SelectedIndex = _cmbRender3D.Items.Count - 1;
+                    }
                 }
 
                 string dxgiOn = Path.Combine(_gameDir, "dxgi.dll");
                 string dxgiOff = dxgiOn + ".disabled";
-                if (File.Exists(dxgiOn))
+                bool hasOn = File.Exists(dxgiOn);
+                bool hasOff = File.Exists(dxgiOff);
+                if (hasOn && hasOff)
+                {
+                    _chkReshade.Enabled = false;
+                    _chkReshade.Checked = true;
+                    SetStatus("Внимание: в Game есть одновременно dxgi.dll и dxgi.dll.disabled — удалите лишний файл.", true);
+                }
+                else if (hasOn)
                 {
                     _chkReshade.Enabled = true;
                     _chkReshade.Checked = true;
                 }
-                else if (File.Exists(dxgiOff))
+                else if (hasOff)
                 {
                     _chkReshade.Enabled = true;
                     _chkReshade.Checked = false;
@@ -724,11 +1009,14 @@ namespace GoldenReachLauncher
                 {
                     _chkReshade.Enabled = false;
                     _chkReshade.Checked = false;
-                    _lblReshadeHint.Text = "ReShade не найден в папке Game (dxgi.dll отсутствует).";
                 }
 
-                string isoInfo = _isoPath != null ? "CD-образ найден" : "CD-образ не найден (потребуется подключенный диск)";
-                SetStatus("Готово к запуску  •  " + isoInfo);
+                UpdateRenderHint();
+                if (!(hasOn && hasOff))
+                {
+                    string isoInfo = _isoPath != null ? "CD-образ найден" : "CD-образ не найден (потребуется подключённый диск)";
+                    SetStatus("Готово к запуску  •  " + isoInfo);
+                }
                 _settingsDirty = false;
             }
             catch (Exception ex)
@@ -741,14 +1029,26 @@ namespace GoldenReachLauncher
             }
         }
 
-        private static string ReadDirectXKey(string dgContent, string key, string defVal)
+        internal static string ReadSectionKey(string content, string section, string key, string defVal)
         {
-            int sec = dgContent.IndexOf("[DirectX]", StringComparison.OrdinalIgnoreCase);
-            string sub = sec >= 0 ? dgContent.Substring(sec) : dgContent;
-            int nextSec = sub.IndexOf("\n[", 1, StringComparison.Ordinal);
-            if (nextSec > 0) sub = sub.Substring(0, nextSec);
-            var m = Regex.Match(sub, @"(?mi)^[ \t]*" + Regex.Escape(key) + @"[ \t]*=[ \t]*(\S+)");
-            return m.Success ? m.Groups[1].Value.Trim() : defVal;
+            var sm = Regex.Match(content, @"(?ms)^[ \t]*\[" + Regex.Escape(section) + @"\][ \t]*\r?\n(.*?)(?=^[ \t]*\[|\z)");
+            if (!sm.Success) return defVal;
+            var km = Regex.Match(sm.Groups[1].Value, @"(?mi)^[ \t]*" + Regex.Escape(key) + @"[ \t]*=[ \t]*([^\r\n]*)");
+            return km.Success ? km.Groups[1].Value.Trim() : defVal;
+        }
+
+        internal static string ReplaceSectionKeyStrict(string content, string section, string key, string value)
+        {
+            var sm = Regex.Match(content, @"(?ms)(^[ \t]*\[" + Regex.Escape(section) + @"\][ \t]*\r?\n)(.*?)(?=^[ \t]*\[|\z)");
+            if (!sm.Success)
+                throw new InvalidOperationException("Секция [" + section + "] не найдена в dgVoodoo.conf.");
+            string body = sm.Groups[2].Value;
+            string keyPat = @"(?mi)^([ \t]*" + Regex.Escape(key) + @"[ \t]*=[ \t]*)[^\r\n]*";
+            var matches = Regex.Matches(body, keyPat);
+            if (matches.Count != 1)
+                throw new InvalidOperationException("Параметр '" + key + "' в [" + section + "] найден " + matches.Count + " раз(а).");
+            string updatedBody = Regex.Replace(body, keyPat, "${1}" + value);
+            return content.Substring(0, sm.Groups[2].Index) + updatedBody + content.Substring(sm.Groups[2].Index + sm.Groups[2].Length);
         }
 
         private static Encoding Latin1
@@ -771,11 +1071,12 @@ namespace GoldenReachLauncher
             return m.Success && int.TryParse(m.Groups[1].Value, out val) ? val : defVal;
         }
 
-        private static string ReplaceIniKeyStrict(string content, string key, string value, string sepPattern)
+        private static string ReplaceFlatKeyStrict(string content, string key, string value, string sepPattern)
         {
             string pat = @"(?mi)^([ \t]*" + Regex.Escape(key) + sepPattern + @")[^\r\n]*";
-            if (!Regex.IsMatch(content, pat))
-                throw new InvalidOperationException("Параметр '" + key + "' не найден в конфиге.");
+            var matches = Regex.Matches(content, pat);
+            if (matches.Count != 1)
+                throw new InvalidOperationException("Параметр '" + key + "' найден " + matches.Count + " раз(а) вместо 1.");
             return Regex.Replace(content, pat, "${1}" + value);
         }
 
@@ -791,6 +1092,8 @@ namespace GoldenReachLauncher
             using (var mutex = new Mutex(false, @"Local\GoldenReachGraphicsSettings"))
             {
                 bool locked = false;
+                string movedReshadeFrom = null;
+                string movedReshadeTo = null;
                 try
                 {
                     try { locked = mutex.WaitOne(2000); }
@@ -799,7 +1102,30 @@ namespace GoldenReachLauncher
                         throw new InvalidOperationException("Настройки графики уже сохраняются другим окном.");
 
                     var ui = _uiScales[Math.Max(0, _cmbUiScale.SelectedIndex)];
-                    var r3d = _render3DPresets[Math.Max(0, _cmbRender3D.SelectedIndex)];
+                    string res3d, aa3d, vram3d;
+                    int rIdx = Math.Max(0, _cmbRender3D.SelectedIndex);
+                    if (rIdx < _render3DPresets.Length)
+                    {
+                        var p = _render3DPresets[rIdx];
+                        res3d = p.Item2;
+                        vram3d = p.Item4;
+                        if (string.Equals(p.Item3, "AUTO", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Rectangle scr = Screen.FromControl(this).Bounds;
+                            aa3d = (scr.Width >= 3840 || scr.Height >= 2160) ? "4x" : "8x";
+                        }
+                        else
+                        {
+                            aa3d = p.Item3;
+                        }
+                    }
+                    else
+                    {
+                        res3d = _custom3DRes ?? "max";
+                        aa3d = _custom3DAa ?? "4x";
+                        vram3d = _custom3DVram ?? "1024";
+                    }
+
                     bool fs = _rbFullscreen.Checked;
                     string modeStr = fs ? "true" : "false";
                     string attrs = fs ? "fake" : "";
@@ -809,42 +1135,61 @@ namespace GoldenReachLauncher
                     if (!File.Exists(iniPath) || !File.Exists(dgPath))
                         throw new FileNotFoundException("Отсутствует engine.ini или dgVoodoo.conf в папке Game.");
 
+                    // Предпроверка состояния ReShade до любых записей (P1-27)
+                    string dxgiOn = Path.Combine(_gameDir, "dxgi.dll");
+                    string dxgiOff = dxgiOn + ".disabled";
+                    bool hasOn = File.Exists(dxgiOn);
+                    bool hasOff = File.Exists(dxgiOff);
+                    if (_chkReshade.Enabled && hasOn && hasOff)
+                        throw new InvalidOperationException("В папке Game одновременно присутствуют dxgi.dll и dxgi.dll.disabled.");
+
                     string ini = ReadLatin1(iniPath);
-                    ini = ReplaceIniKeyStrict(ini, "WINDOW_WIDTH", ui.Item2.ToString(), @"[ \t]+");
-                    ini = ReplaceIniKeyStrict(ini, "WINDOW_HEIGHT", ui.Item3.ToString(), @"[ \t]+");
-                    ini = ReplaceIniKeyStrict(ini, "WINDOW_MODE", "0", @"[ \t]+");
-                    ini = ReplaceIniKeyStrict(ini, "BPP", "16", @"[ \t]+");
+                    ini = ReplaceFlatKeyStrict(ini, "WINDOW_WIDTH", ui.Item2.ToString(), @"[ \t]+");
+                    ini = ReplaceFlatKeyStrict(ini, "WINDOW_HEIGHT", ui.Item3.ToString(), @"[ \t]+");
+                    ini = ReplaceFlatKeyStrict(ini, "WINDOW_MODE", "0", @"[ \t]+");
+                    ini = ReplaceFlatKeyStrict(ini, "BPP", "16", @"[ \t]+");
 
+                    // Строгая секционная запись в dgVoodoo.conf (секция [Glide] не затрагивается, P1-19!)
                     string dg = ReadLatin1(dgPath);
-                    dg = ReplaceIniKeyStrict(dg, "OutputAPI", "d3d11_fl11_0", @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "FullScreenMode", modeStr, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "AppControlledScreenMode", modeStr, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "FullscreenAttributes", attrs, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "CenterAppWindow", "false", @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "SystemHookFlags", "gdi", @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "CaptureMouse", modeStr, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "VRAM", r3d.Item4, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "Resolution", r3d.Item2, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "Antialiasing", r3d.Item3, @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "ExtraEnumeratedResolutions", "1920x1080@60, 2560x1440@60, 3440x1440@60, 3840x2160@60, max@60", @"[ \t]*=[ \t]*");
-                    dg = ReplaceIniKeyStrict(dg, "FPSLimit", "60", @"[ \t]*=[ \t]*");
+                    dg = ReplaceSectionKeyStrict(dg, "General", "OutputAPI", "d3d11_fl11_0");
+                    dg = ReplaceSectionKeyStrict(dg, "General", "FullScreenMode", modeStr);
+                    dg = ReplaceSectionKeyStrict(dg, "General", "CaptureMouse", modeStr);
+                    dg = ReplaceSectionKeyStrict(dg, "General", "CenterAppWindow", "false");
+                    dg = ReplaceSectionKeyStrict(dg, "GeneralExt", "FullscreenAttributes", attrs);
+                    dg = ReplaceSectionKeyStrict(dg, "GeneralExt", "SystemHookFlags", "gdi");
+                    dg = ReplaceSectionKeyStrict(dg, "GeneralExt", "FPSLimit", "60");
+                    dg = ReplaceSectionKeyStrict(dg, "DirectX", "VRAM", vram3d);
+                    dg = ReplaceSectionKeyStrict(dg, "DirectX", "Resolution", res3d);
+                    dg = ReplaceSectionKeyStrict(dg, "DirectX", "Antialiasing", aa3d);
+                    dg = ReplaceSectionKeyStrict(dg, "DirectX", "AppControlledScreenMode", modeStr);
+                    dg = ReplaceSectionKeyStrict(dg, "DirectXExt", "ExtraEnumeratedResolutions", "1920x1080@60, 2560x1440@60, 3440x1440@60, 3840x2160@60, max@60");
 
-                    WriteTwoConfigsTransactional(iniPath, dgPath, ini, dg);
-                    SaveLauncherIni();
-
+                    // Сначала переключаем ReShade (легко откатить при сбое записи конфигов)
                     if (_chkReshade.Enabled)
                     {
-                        string dxgiOn = Path.Combine(_gameDir, "dxgi.dll");
-                        string dxgiOff = dxgiOn + ".disabled";
-                        if (_chkReshade.Checked && !File.Exists(dxgiOn) && File.Exists(dxgiOff))
+                        if (_chkReshade.Checked && !hasOn && hasOff)
+                        {
                             File.Move(dxgiOff, dxgiOn);
-                        else if (!_chkReshade.Checked && File.Exists(dxgiOn) && !File.Exists(dxgiOff))
+                            movedReshadeFrom = dxgiOff;
+                            movedReshadeTo = dxgiOn;
+                        }
+                        else if (!_chkReshade.Checked && hasOn && !hasOff)
+                        {
                             File.Move(dxgiOn, dxgiOff);
+                            movedReshadeFrom = dxgiOn;
+                            movedReshadeTo = dxgiOff;
+                        }
                     }
 
+                    WriteTwoConfigsTransactional(iniPath, dgPath, ini, dg);
+
+                    string iniErr;
+                    if (!TrySaveLauncherIni(out iniErr))
+                        throw new IOException("Не удалось записать GoldenReach_Launcher.ini: " + iniErr);
+
                     _settingsDirty = false;
-                    string msg = string.Format("Сохранено: UI {0}x{1}, 3D {2} ({3} MSAA), {4}, ReShade: {5}.",
-                        ui.Item2, ui.Item3, r3d.Item2, r3d.Item3, fs ? "полный экран" : "окно", _chkReshade.Checked ? "Вкл" : "Выкл");
+                    string msg = string.Format("Сохранено: UI {0}x{1}, 3D {2} (MSAA: {3}), {4}, ReShade: {5}.",
+                        ui.Item2, ui.Item3, res3d, aa3d, fs ? "полный экран" : "окно", _chkReshade.Checked ? "Вкл" : "Выкл");
                     SetStatus(msg);
                     if (showSuccessToast)
                         MessageBox.Show(msg, "Настройки сохранены", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -852,6 +1197,10 @@ namespace GoldenReachLauncher
                 }
                 catch (Exception ex)
                 {
+                    if (movedReshadeFrom != null && movedReshadeTo != null && File.Exists(movedReshadeTo) && !File.Exists(movedReshadeFrom))
+                    {
+                        try { File.Move(movedReshadeTo, movedReshadeFrom); } catch { }
+                    }
                     SetStatus("Ошибка сохранения настроек: " + ex.Message, true);
                     MessageBox.Show("Не удалось сохранить настройки:\n" + ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return false;
@@ -902,6 +1251,11 @@ namespace GoldenReachLauncher
 
         private async void OnPlayClicked(object sender, EventArgs e)
         {
+            if (IsGameRunning())
+            {
+                MessageBox.Show("Игра ENGINE.exe уже запущена.", "Игра уже работает", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             if (_settingsDirty && !SaveSettingsInternal(false))
                 return;
 
@@ -918,7 +1272,7 @@ namespace GoldenReachLauncher
                         SetStatus("Не удалось автоматически подключить CD-образ: " + mount.Item2, true);
                         var ans = MessageBox.Show(
                             "Не удалось автоматически подключить образ диска:\n" + mount.Item2 +
-                            "\n\nВы можете открыть папку DiscImage, нажать правой кнопкой по Sea.Dogs.RUS.data.iso -> «Подключить».\n\nЗапустить игру всё равно?",
+                            "\n\nОткройте папку DiscImage, нажмите правой кнопкой по Sea.Dogs.RUS.data.iso -> «Подключить».\n\nЗапустить игру всё равно?",
                             "Подключение CD-образа",
                             MessageBoxButtons.YesNo,
                             MessageBoxIcon.Warning);
@@ -935,12 +1289,14 @@ namespace GoldenReachLauncher
                     WorkingDirectory = _gameDir,
                     UseShellExecute = true,
                 };
-                Process proc = Process.Start(psi);
-                if (proc != null && _gamepad != null)
+                using (Process proc = Process.Start(psi))
                 {
-                    try { _gamepad.SetTargetProcessId(proc.Id); } catch { }
+                    if (proc != null && _gamepad != null)
+                    {
+                        try { _gamepad.SetTargetProcessId(proc.Id); } catch { }
+                    }
                 }
-                string gpHint = _chkGamepad.Checked ? "  •  Поддержка геймпада активна (не закрывайте лаунчер)" : "";
+                string gpHint = _chkGamepad.Checked ? "  •  Геймпад активен (не закрывайте лаунчер)" : "";
                 SetStatus("Игра запущена! Приятного плавания по Золотому Пределу." + gpHint);
             }
             catch (Exception ex)
@@ -987,13 +1343,17 @@ namespace GoldenReachLauncher
                 using (var proc = Process.Start(psi))
                 {
                     if (proc == null) return Tuple.Create(false, "Не удалось запустить PowerShell.");
-                    string stdout = proc.StandardOutput.ReadToEnd().Trim();
-                    string stderr = proc.StandardError.ReadToEnd().Trim();
+                    // P1-28: асинхронное чтение stdout/stderr ДО WaitForExit, чтобы таймаут 15с реально срабатывал!
+                    var outTask = Task.Run(() => proc.StandardOutput.ReadToEnd());
+                    var errTask = Task.Run(() => proc.StandardError.ReadToEnd());
                     if (!proc.WaitForExit(15000))
                     {
                         try { proc.Kill(); } catch { }
-                        return Tuple.Create(false, "Превышено время ожидания подключения ISO.");
+                        return Tuple.Create(false, "Превышено время ожидания подключения ISO (15 сек).");
                     }
+                    Task.WaitAll(new Task[] { outTask, errTask }, 2000);
+                    string stdout = outTask.IsCompleted ? outTask.Result.Trim() : "";
+                    string stderr = errTask.IsCompleted ? errTask.Result.Trim() : "";
                     if (proc.ExitCode == 0 && stdout.Contains("OK:"))
                         return Tuple.Create(true, stdout);
                     return Tuple.Create(false, string.IsNullOrEmpty(stderr) ? "Код выхода " + proc.ExitCode : stderr);
@@ -1009,7 +1369,40 @@ namespace GoldenReachLauncher
         {
             string saves = Path.Combine(_gameDir, "RESOURCE", "SAVES");
             Directory.CreateDirectory(saves);
-            Process.Start("explorer.exe", "\"" + saves + "\"");
+            using (Process.Start("explorer.exe", "\"" + saves + "\"")) { }
+        }
+
+        private static string DetectInstalledGameVersion(string gameDir)
+        {
+            string verFile = Path.Combine(gameDir, "golden_reach_version.json");
+            if (File.Exists(verFile))
+            {
+                try
+                {
+                    string j = File.ReadAllText(verFile, Encoding.UTF8);
+                    var m = Regex.Match(j, "\"version\"\\s*:\\s*\"([^\"]+)\"");
+                    if (m.Success) return m.Groups[1].Value.Trim();
+                }
+                catch { }
+            }
+            // Проверяем реальные маркеры мода (а не просто logo1.avi, который есть и в оригинальной Sea Dogs 2000!)
+            string shipsIdf = Path.Combine(gameDir, "RESOURCE", "WORLDS", "Ships.idf");
+            string zlatokryl = Path.Combine(gameDir, "RESOURCE", "DESC", "gr_zlatokryl.def");
+            if (!File.Exists(shipsIdf) || !File.Exists(zlatokryl))
+                return null;
+            return "v3.1+";
+        }
+
+        private static string ComputeSha256(string filePath)
+        {
+            using (var sha = SHA256.Create())
+            using (var fs = File.OpenRead(filePath))
+            {
+                byte[] hash = sha.ComputeHash(fs);
+                var sb = new StringBuilder(hash.Length * 2);
+                foreach (byte b in hash) sb.Append(b.ToString("x2"));
+                return sb.ToString();
+            }
         }
 
         private async void OnApplyPatch(object sender, EventArgs e)
@@ -1019,12 +1412,14 @@ namespace GoldenReachLauncher
                 MessageBox.Show("Закройте игру перед установкой патча.", "Игра запущена", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (!File.Exists(Path.Combine(_gameDir, "RESOURCE", "WORLDS", "logo1.avi")))
+            string installedVer = DetectInstalledGameVersion(_gameDir);
+            if (installedVer == null)
             {
-                MessageBox.Show("Папка Game не похожа на установленную сборку Золотого Предела (v3.1+).",
+                MessageBox.Show("Папка Game не содержит установленной сборки «Золотой Предел» (не найден gr_zlatokryl.def).",
                     "Неподходящая база", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+
             using (var dlg = new OpenFileDialog())
             {
                 dlg.Title = "Выберите архив дельта-патча (.zip)";
@@ -1037,7 +1432,7 @@ namespace GoldenReachLauncher
                 SetStatus("Проверка и установка патча из " + Path.GetFileName(zipPath) + "...");
                 try
                 {
-                    var result = await Task.Run(() => ExtractPatchZipTransactional(zipPath, _gameDir, _rootDir));
+                    var result = await Task.Run(() => ExtractPatchZipTransactional(zipPath, _gameDir, _rootDir, installedVer));
                     LoadCurrentSettings();
                     string note = result.Item2 ? "\nЛаунчер обновлён — перезапустите его для применения новой версии." : "";
                     SetStatus("Патч установлен успешно! Обновлено файлов: " + result.Item1);
@@ -1046,8 +1441,8 @@ namespace GoldenReachLauncher
                 }
                 catch (Exception ex)
                 {
-                    SetStatus("Ошибка установки патча (выполнен откат): " + ex.Message, true);
-                    MessageBox.Show("Не удалось применить патч (изменения отменены):\n" + ex.Message, "Ошибка патча", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    SetStatus("Ошибка установки патча: " + ex.Message, true);
+                    MessageBox.Show("Не удалось применить патч:\n" + ex.Message, "Ошибка патча", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 finally
                 {
@@ -1063,130 +1458,209 @@ namespace GoldenReachLauncher
             return fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static Tuple<int, bool> ExtractPatchZipTransactional(string zipPath, string gameDir, string rootDir)
+        private static Tuple<int, bool> ExtractPatchZipTransactional(string zipPath, string gameDir, string rootDir, string installedVer)
         {
-            string fullGame = Path.GetFullPath(gameDir);
-            string fullRoot = Path.GetFullPath(rootDir);
-            string selfExe = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
-
-            var plan = new List<Tuple<ZipArchiveEntry, string, bool>>();
-            long totalBytes = 0;
-
-            using (var archive = ZipFile.OpenRead(zipPath))
+            using (var mutex = new Mutex(false, @"Local\GoldenReachGraphicsSettings"))
             {
-                bool hasPatchPrefix = archive.Entries.Any(e => e.FullName.StartsWith("patch_files/", StringComparison.OrdinalIgnoreCase));
-                foreach (var entry in archive.Entries)
-                {
-                    if (string.IsNullOrEmpty(entry.Name)) continue;
-                    string rel = entry.FullName.Replace('\\', '/');
-                    if (rel.Contains("..") || rel.StartsWith("/") || rel.Contains(":"))
-                        throw new InvalidOperationException("Обнаружен небезопасный путь в архиве: " + rel);
-
-                    totalBytes += Math.Max(0, entry.Length);
-                    if (totalBytes > MaxPatchUncompressedBytes)
-                        throw new InvalidOperationException("Суммарный размер патча превышает допустимый лимит 1.5 ГБ.");
-
-                    if (hasPatchPrefix)
-                    {
-                        if (rel.StartsWith("patch_files/", StringComparison.OrdinalIgnoreCase))
-                        {
-                            string sub = rel.Substring("patch_files/".Length);
-                            string dest = Path.GetFullPath(Path.Combine(fullGame, sub.Replace('/', Path.DirectorySeparatorChar)));
-                            if (!IsPathInsideDir(dest, fullGame))
-                                throw new InvalidOperationException("Путь выходит за пределы папки Game: " + rel);
-                            plan.Add(Tuple.Create(entry, dest, false));
-                        }
-                        else if (!rel.Contains("/") && AllowedRootPatchFiles.Contains(rel))
-                        {
-                            string dest = Path.GetFullPath(Path.Combine(fullRoot, rel));
-                            if (!IsPathInsideDir(dest, fullRoot))
-                                throw new InvalidOperationException("Путь выходит за пределы корневой папки: " + rel);
-                            bool isSelf = string.Equals(dest, selfExe, StringComparison.OrdinalIgnoreCase);
-                            plan.Add(Tuple.Create(entry, dest, isSelf));
-                        }
-                    }
-                    else if (rel.StartsWith("RESOURCE/", StringComparison.OrdinalIgnoreCase) ||
-                             rel.StartsWith("MODULES/", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string dest = Path.GetFullPath(Path.Combine(fullGame, rel.Replace('/', Path.DirectorySeparatorChar)));
-                        if (!IsPathInsideDir(dest, fullGame))
-                            throw new InvalidOperationException("Путь выходит за пределы папки Game: " + rel);
-                        plan.Add(Tuple.Create(entry, dest, false));
-                    }
-                }
-
-                if (plan.Count == 0)
-                    throw new InvalidOperationException("В выбранном архиве не найдены файлы обновления игры (patch_files/ или RESOURCE/).");
-
-                string backupDir = Path.Combine(Path.GetTempPath(), "gr_patch_bak_" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(backupDir);
-                var backups = new List<Tuple<string, string, bool>>();
-                bool launcherUpdated = false;
+                bool locked = false;
                 try
                 {
-                    int idx = 0;
-                    foreach (var item in plan)
-                    {
-                        ZipArchiveEntry entry = item.Item1;
-                        string dest = item.Item2;
-                        bool isSelf = item.Item3;
+                    try { locked = mutex.WaitOne(2000); }
+                    catch (AbandonedMutexException) { locked = true; }
+                    if (!locked)
+                        throw new InvalidOperationException("Параллельно сохраняются настройки графики. Повторите попытку.");
 
-                        Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                        if (isSelf)
-                        {
-                            string oldPath = dest + ".old";
-                            if (File.Exists(oldPath))
-                            {
-                                File.SetAttributes(oldPath, FileAttributes.Normal);
-                                File.Delete(oldPath);
-                            }
-                            File.Move(dest, oldPath);
-                            backups.Add(Tuple.Create(dest, oldPath, true));
-                            entry.ExtractToFile(dest, true);
-                            launcherUpdated = true;
-                        }
-                        else
-                        {
-                            string bakFile = null;
-                            if (File.Exists(dest))
-                            {
-                                bakFile = Path.Combine(backupDir, (idx++).ToString() + ".bak");
-                                File.Copy(dest, bakFile, true);
-                                File.SetAttributes(dest, FileAttributes.Normal);
-                            }
-                            backups.Add(Tuple.Create(dest, bakFile, false));
-                            entry.ExtractToFile(dest, true);
-                        }
-                    }
-                    try { Directory.Delete(backupDir, true); } catch { }
-                    return Tuple.Create(plan.Count, launcherUpdated);
-                }
-                catch
-                {
-                    for (int i = backups.Count - 1; i >= 0; i--)
+                    string fullGame = Path.GetFullPath(gameDir);
+                    string fullRoot = Path.GetFullPath(rootDir);
+                    string selfExe = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
+
+                    var plan = new List<Tuple<ZipArchiveEntry, string, bool, string>>(); // entry, dest, isSelf, expectedSha256
+                    var expectedHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    long totalBytes = 0;
+
+                    using (var archive = ZipFile.OpenRead(zipPath))
                     {
-                        var b = backups[i];
+                        // P0-04: Проверяем patch_manifest.json и совместимость версии базы ДО записи хоть 1 байта!
+                        var mfEntry = archive.GetEntry("patch_manifest.json");
+                        if (mfEntry != null)
+                        {
+                            using (var sr = new StreamReader(mfEntry.Open(), Encoding.UTF8))
+                            {
+                                string mfJson = sr.ReadToEnd();
+                                var mMin = Regex.Match(mfJson, "\"min_base_version\"\\s*:\\s*\"([^\"]+)\"");
+                                if (mMin.Success)
+                                {
+                                    Version vMin = ParseSemver(mMin.Groups[1].Value);
+                                    Version vInst = ParseSemver(installedVer);
+                                    if (vMin != null)
+                                    {
+                                        if (vInst == null)
+                                            throw new InvalidOperationException(
+                                                "Этот дельта-патч требует установленную базу не ниже " + mMin.Groups[1].Value +
+                                                " (файл golden_reach_version.json не найден). Скачайте полный архив или накопительный патч.");
+                                        if (vInst < vMin)
+                                            throw new InvalidOperationException(
+                                                "Неподходящая версия базы: установлена " + installedVer +
+                                                ", а патч требует минимум " + mMin.Groups[1].Value + ".");
+                                    }
+                                }
+                                var mHashBlock = Regex.Match(mfJson, "\"files_sha256\"\\s*:\\s*\\{([^}]*)\\}");
+                                if (mHashBlock.Success)
+                                {
+                                    foreach (Match hm in Regex.Matches(mHashBlock.Groups[1].Value, "\"([^\"]+)\"\\s*:\\s*\"([0-9a-fA-F]{64})\""))
+                                        expectedHashes[hm.Groups[1].Value.Replace('\\', '/')] = hm.Groups[2].Value.ToLowerInvariant();
+                                }
+                            }
+                        }
+
+                        bool hasPatchPrefix = archive.Entries.Any(e => e.FullName.StartsWith("patch_files/", StringComparison.OrdinalIgnoreCase));
+                        foreach (var entry in archive.Entries)
+                        {
+                            if (string.IsNullOrEmpty(entry.Name)) continue;
+                            string rel = entry.FullName.Replace('\\', '/');
+                            if (rel.Contains("..") || rel.StartsWith("/") || rel.Contains(":"))
+                                throw new InvalidOperationException("Обнаружен небезопасный путь в архиве: " + rel);
+
+                            totalBytes += Math.Max(0, entry.Length);
+                            if (totalBytes > MaxPatchUncompressedBytes)
+                                throw new InvalidOperationException("Суммарный размер патча превышает допустимый лимит 1.5 ГБ.");
+
+                            if (hasPatchPrefix)
+                            {
+                                if (rel.StartsWith("patch_files/", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string sub = rel.Substring("patch_files/".Length);
+                                    string dest = Path.GetFullPath(Path.Combine(fullGame, sub.Replace('/', Path.DirectorySeparatorChar)));
+                                    if (!IsPathInsideDir(dest, fullGame))
+                                        throw new InvalidOperationException("Путь выходит за пределы папки Game: " + rel);
+                                    string expHash;
+                                    expectedHashes.TryGetValue(sub, out expHash);
+                                    plan.Add(Tuple.Create(entry, dest, false, expHash));
+                                }
+                                else if (!rel.Contains("/") && AllowedRootPatchFiles.Contains(rel))
+                                {
+                                    // P1-33: если это EXE лаунчера, а текущий процесс запущен из той же папки под другим именем
+                                    // (например GoldenReach_Launcher.exe с GitHub), обновляем текущий исполняемый файл!
+                                    bool isLauncherExe = rel.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+                                    bool selfInRoot = IsPathInsideDir(selfExe, fullRoot);
+                                    string dest = (isLauncherExe && selfInRoot)
+                                        ? selfExe
+                                        : Path.GetFullPath(Path.Combine(fullRoot, rel));
+                                    if (!IsPathInsideDir(dest, fullRoot))
+                                        throw new InvalidOperationException("Путь выходит за пределы корневой папки: " + rel);
+                                    bool isSelf = string.Equals(dest, selfExe, StringComparison.OrdinalIgnoreCase);
+                                    plan.Add(Tuple.Create(entry, dest, isSelf, (string)null));
+                                }
+                            }
+                            else if (rel.StartsWith("RESOURCE/", StringComparison.OrdinalIgnoreCase) ||
+                                     rel.StartsWith("MODULES/", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string dest = Path.GetFullPath(Path.Combine(fullGame, rel.Replace('/', Path.DirectorySeparatorChar)));
+                                if (!IsPathInsideDir(dest, fullGame))
+                                    throw new InvalidOperationException("Путь выходит за пределы папки Game: " + rel);
+                                plan.Add(Tuple.Create(entry, dest, false, (string)null));
+                            }
+                        }
+
+                        if (plan.Count == 0)
+                            throw new InvalidOperationException("В выбранном архиве не найдены файлы обновления.");
+
+                        string backupDir = Path.Combine(Path.GetTempPath(), "gr_patch_bak_" + Guid.NewGuid().ToString("N"));
+                        Directory.CreateDirectory(backupDir);
+                        var backups = new List<Tuple<string, string, bool>>();
+                        bool launcherUpdated = false;
                         try
                         {
-                            if (b.Item3 && b.Item2 != null && File.Exists(b.Item2))
+                            int idx = 0;
+                            foreach (var item in plan)
                             {
-                                if (File.Exists(b.Item1)) File.Delete(b.Item1);
-                                File.Move(b.Item2, b.Item1);
+                                ZipArchiveEntry entry = item.Item1;
+                                string dest = item.Item2;
+                                bool isSelf = item.Item3;
+                                string expHash = item.Item4;
+
+                                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                                if (isSelf)
+                                {
+                                    string oldPath = dest + ".old";
+                                    if (File.Exists(oldPath))
+                                    {
+                                        File.SetAttributes(oldPath, FileAttributes.Normal);
+                                        File.Delete(oldPath);
+                                    }
+                                    File.Move(dest, oldPath);
+                                    backups.Add(Tuple.Create(dest, oldPath, true));
+                                    entry.ExtractToFile(dest, true);
+                                    launcherUpdated = true;
+                                }
+                                else
+                                {
+                                    string bakFile = null;
+                                    if (File.Exists(dest))
+                                    {
+                                        bakFile = Path.Combine(backupDir, (idx++).ToString() + ".bak");
+                                        File.Copy(dest, bakFile, true);
+                                        File.SetAttributes(dest, FileAttributes.Normal);
+                                    }
+                                    backups.Add(Tuple.Create(dest, bakFile, false));
+                                    entry.ExtractToFile(dest, true);
+                                    if (!string.IsNullOrEmpty(expHash))
+                                    {
+                                        string gotHash = ComputeSha256(dest);
+                                        if (!string.Equals(gotHash, expHash, StringComparison.OrdinalIgnoreCase))
+                                            throw new InvalidOperationException("Контрольная сумма SHA-256 не совпала для " + Path.GetFileName(dest));
+                                    }
+                                }
                             }
-                            else if (b.Item2 != null && File.Exists(b.Item2))
-                            {
-                                File.SetAttributes(b.Item1, FileAttributes.Normal);
-                                File.Copy(b.Item2, b.Item1, true);
-                            }
-                            else if (File.Exists(b.Item1))
-                            {
-                                File.Delete(b.Item1);
-                            }
+                            try { Directory.Delete(backupDir, true); } catch { }
+                            return Tuple.Create(plan.Count, launcherUpdated);
                         }
-                        catch { }
+                        catch (Exception applyEx)
+                        {
+                            // P0-06: отслеживаем ошибки отката и НЕ удаляем backupDir, если откат прошёл с ошибкой!
+                            var rollbackErrors = new List<string>();
+                            for (int i = backups.Count - 1; i >= 0; i--)
+                            {
+                                var b = backups[i];
+                                try
+                                {
+                                    if (b.Item3 && b.Item2 != null && File.Exists(b.Item2))
+                                    {
+                                        if (File.Exists(b.Item1)) File.Delete(b.Item1);
+                                        File.Move(b.Item2, b.Item1);
+                                    }
+                                    else if (b.Item2 != null && File.Exists(b.Item2))
+                                    {
+                                        File.SetAttributes(b.Item1, FileAttributes.Normal);
+                                        File.Copy(b.Item2, b.Item1, true);
+                                    }
+                                    else if (File.Exists(b.Item1))
+                                    {
+                                        File.Delete(b.Item1);
+                                    }
+                                }
+                                catch (Exception rbEx)
+                                {
+                                    rollbackErrors.Add(Path.GetFileName(b.Item1) + ": " + rbEx.Message);
+                                }
+                            }
+                            if (rollbackErrors.Count == 0)
+                            {
+                                try { Directory.Delete(backupDir, true); } catch { }
+                                throw new InvalidOperationException(applyEx.Message + " (все изменения безопасно отменены).");
+                            }
+                            throw new InvalidOperationException(
+                                applyEx.Message + "\nВНИМАНИЕ: откат части файлов не удался (" +
+                                string.Join("; ", rollbackErrors) + "). Резервные копии сохранены в: " + backupDir);
+                        }
                     }
-                    try { Directory.Delete(backupDir, true); } catch { }
-                    throw;
+                }
+                finally
+                {
+                    if (locked)
+                    {
+                        try { mutex.ReleaseMutex(); } catch { }
+                    }
                 }
             }
         }
@@ -1212,7 +1686,7 @@ namespace GoldenReachLauncher
                 string json = await Task.Run(() =>
                 {
                     var req = (HttpWebRequest)WebRequest.Create(ReleasesApiUrl);
-                    req.UserAgent = "CorsairsGoldenReachLauncher/4.1";
+                    req.UserAgent = "CorsairsGoldenReachLauncher/4.1.1";
                     req.Timeout = 8000;
                     using (var resp = (HttpWebResponse)req.GetResponse())
                     using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
@@ -1245,7 +1719,7 @@ namespace GoldenReachLauncher
                         "Доступно обновление: " + latestTag + " (установлена " + CurrentVersion + ").\nОткрыть страницу загрузки релиза?",
                         "Найдено обновление", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                     if (ans == DialogResult.Yes)
-                        Process.Start(url);
+                        using (Process.Start(url)) { }
                 }
             }
             catch (Exception ex)
@@ -1255,7 +1729,7 @@ namespace GoldenReachLauncher
                     "Не удалось связаться с GitHub (" + ex.Message + ").\nОткрыть страницу релизов в браузере?",
                     "Проверка обновлений", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                 if (ans == DialogResult.Yes)
-                    Process.Start(ReleasesPageUrl);
+                    using (Process.Start(ReleasesPageUrl)) { }
             }
             finally
             {
@@ -1266,21 +1740,22 @@ namespace GoldenReachLauncher
         private void OnShowHelp(object sender, EventArgs e)
         {
             string help =
-                "УПРАВЛЕНИЕ КЛАВИАТУРОЙ (WASD):\n" +
+                "УПРАВЛЕНИЕ КЛАВИАТУРОЙ (СОВРЕМЕННАЯ РАСКЛАДКА WASD):\n" +
                 "  W / A / S / D     — ходьба на суше / паруса и штурвал в море\n" +
-                "  Shift             — бег по городу\n" +
-                "  E или Пробел      — разговор, вход в здания, выход к пирсу, залп пушек\n" +
-                "  Enter (в море)    — меню команд (выход на Глобальную карту 26 островов)\n" +
-                "  Q / V             — камера от 1-го лица на суше (в городе)\n" +
-                "  Tab / C           — переключение камеры в море (3-е / 1-е лицо)\n" +
-                "  F1                — меню, судовой журнал, карта, навыки и сохранения\n" +
+                "  Shift             — бег по городу / шаг x10 в магазине / финт в абордаже\n" +
+                "  E или Пробел      — разговор, двери, выход к пирсу; Пробел — залп пушек\n" +
+                "  Enter / Tab       — выбрать иконку / переключить иконку команд в море\n" +
+                "  Q / C             — режим камеры (море и 1-е лицо на суше) / привязка камеры\n" +
+                "  1 / 2 / 3 / 4     — Ядра / Картечь / Книппели / Бомбы\n" +
+                "  F1 / F2           — Статус и судовой журнал / Быстрое действие на море\n" +
                 "  F3 или F5         — быстрое сохранение  |  F7 или F9 — быстрая загрузка\n" +
+                "  Абордаж           — Стрелки (блоки), W/A/S/D (4 удара), Shift (финт)\n" +
                 "  ScrollLock        — мгновенно вкл/выкл шейдеры ReShade 6.8\n\n" +
-                "СОВЕТ ПО 4K-МОНИТОРАМ И 4K-ТВ:\n" +
-                "  Выбирайте 4K Ultra HD 3D (3840x2160, 4x MSAA) и масштаб интерфейса\n" +
-                "  1600x900 (монитор) либо 1280x720 (крупный шрифт для 4K-ТВ с дивана).\n\n" +
+                "СОВЕТ ПО 4K И ПРОИЗВОДИТЕЛЬНОСТИ:\n" +
+                "  Для 4K-ТВ с дивана выберите интерфейс 1280x720 + «4K Лёгкий (2x MSAA)».\n" +
+                "  Если на 4K хочется максимум плавности — выберите «4K Макс. FPS (без MSAA)».\n\n" +
                 "ШКАЛА КЛАССОВ КОРАБЛЕЙ (как в оригинальных «Корсарах»):\n" +
-                "  Класс 6 — самые лёгкие стартовые суда (шлюп, «Златокрыл», барк, 10 пушек).\n" +
+                "  Класс 6 — стартовые лёгкие суда (шлюп, «Златокрыл», барк, 10 пушек).\n" +
                 "  Класс 4–3 — бриги, шебеки, корветы, клиперы. Класс 2 — фрегаты.\n" +
                 "  Класс 1 — тяжелейшие линкоры и 98-пушечный Архифлагман Предела.";
             MessageBox.Show(help, "Управление и советы — Корсары II: Золотой Предел", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -1289,35 +1764,31 @@ namespace GoldenReachLauncher
         private void OnShowGamepadMap(object sender, EventArgs e)
         {
             string map =
-                "ПОДДЕРЖИВАЕМЫЕ ГЕЙМПАДЫ (без сторонних программ):\n" +
-                "  • Xbox 360 / One / Series X|S и любые XInput (с вибрацией)\n" +
-                "  • PlayStation DualSense (PS5) и DualShock 4 (PS4) по USB / Bluetooth\n" +
-                "  • Стандартные USB-геймпады (DirectInput / HID)\n\n" +
-                "ОСНОВНАЯ РАСКЛАДКА (СУША, МОРЕ И МЕНЮ):\n" +
+                "ПОДДЕРЖИВАЕМЫЕ КОНТРОЛЛЕРЫ:\n" +
+                "  • Xbox 360 / One / Series X|S, Steam Deck, ROG Ally (XInput, с вибрацией)\n" +
+                "  • PlayStation DualSense / DualShock 4 и USB-геймпады (через WinMM)\n" +
+                "  • Защита от ложных устройств: контроллер активируется только после нейтрали.\n\n" +
+                "ОБЫЧНЫЙ РЕЖИМ (СУША, МОРЕ, ДИАЛОГИ И МЕНЮ):\n" +
                 "  Левый стик       — ходьба / паруса и штурвал (W/A/S/D)\n" +
-                "  L3 (нажатие)     — переключить бег на суше (Shift)\n" +
-                "  Правый стик      — камера в 3D и курсор мыши в меню / верфи / карте\n" +
-                "  R3 (нажатие)     — режим точности курсора (обычный / точный 0.42x)\n" +
-                "  A (× Крест)      — действие, диалог, вход, выбор команды в море (E)\n" +
-                "  B (○ Круг)       — назад / отмена / пауза (Esc)\n" +
-                "  X (□ Квадрат)    — залп из пушек в море / действие (Пробел)\n" +
-                "  Y (△ Треуг.)     — быстрое действие на море: швартовка / карта (F2)\n" +
-                "  RT (R2)          — ЛКМ (клик в меню, выстрел, удар, вибрация)\n" +
-                "  LT (L2)          — ПКМ (прицел, камера, блок) + стрелки с крестовиной\n" +
-                "  LB / RB (L1/R1)  — камера в море (Tab)  /  ускорение времени x2 (R)\n" +
-                "  Крестовина       — 1 Ядра (↑) • 2 Книппели (→) • 3 Картечь (↓) • 4 Бомбы (←)\n" +
-                "  Back (Share/Pad) — Судовой журнал, Статус, Карта и Сохранения (F1)\n" +
-                "  Start (Options)  — Пауза / Главное меню (Esc)\n\n" +
-                "КОМБИНАЦИИ С ДИВАНА (удерживая Back / Share):\n" +
-                "  Back + LB (L1)   — Быстрое сохранение (F5) с вибро-подтверждением\n" +
-                "  Back + RB (R1)   — Быстрая загрузка (F9)\n" +
-                "  Back + A (×)     — Enter (меню команд на море / подтверждение)\n" +
-                "  Back + X (□)     — Вид от 1-го лица на суше (Q)\n" +
-                "  Back + Y (△)     — Подзорная труба (Ctrl)\n" +
-                "  Back + B (○)     — Вкл / Выкл шейдеры ReShade 6.8 (ScrollLock)\n\n" +
-                "Важно: не закрывайте окно лаунчера во время игры с геймпада.\n" +
-                "При сворачивании игры (Alt-Tab) все кнопки отпускаются автоматически.";
-            MessageBox.Show(map, "Схема управления с геймпада — Золотой Предел v4.1", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "  Правый стик      — камера и курсор мыши (R3 — точный курсор 0.42x)\n" +
+                "  A (×) / X (□)    — Действие, реплики, залп (Пробел)  /  Команды, подтвердить (Enter)\n" +
+                "  B (○) / Y (△)    — Назад, пауза (Esc)  /  Быстрое действие на море (F2)\n" +
+                "  RT (R2)          — ЛКМ (клик в меню, карте, верфи; камера вперёд + вибрация)\n" +
+                "  LT (L2)          — Бег / шаг x10 (Shift); LT + Крестовина = Стрелки\n" +
+                "  LB / RB (L1/R1)  — Переключение иконок в море (Tab)  /  Ускорение времени (R)\n" +
+                "  L3               — Режим камеры в море и 1-е лицо на суше (Q)\n" +
+                "  Крестовина       — ↑ Ядра (1) • → Картечь (2) • ↓ Книппели (3) • ← Бомбы (4)\n" +
+                "  Back (Share/Pad) — Судовой журнал, Статус, Карта и Сохранения (F1)\n\n" +
+                "КОМБИНАЦИИ (удерживая Back / Share):\n" +
+                "  Back + LB / RB   — Быстрое сохранение (F5 + вибро) / Быстрая загрузка (F9)\n" +
+                "  Back + Y (удерж.)— Подзорная труба (Ctrl, пока удерживаете)\n" +
+                "  Back + X / A / B — Камера (Q) / Привязать камеру (C) / ReShade (ScrollLock)\n" +
+                "  Back + RT        — Правый клик мыши (ПКМ)\n" +
+                "  Back + Start     — ПЕРЕКЛЮЧИТЬ «ОБЫЧНЫЙ РЕЖИМ ↔ РЕЖИМ АБОРДАЖА»\n\n" +
+                "РЕЖИМ АБОРДАЖА (включается по Back + Start):\n" +
+                "  LB / RB          — Левый блок (←) / Правый блок (→)\n" +
+                "  Y / X / A / B    — 4 удара (W / A / S / D)   |   LT — Финт (Shift)";
+            MessageBox.Show(map, "Схема геймпада — Золотой Предел " + CurrentVersion, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         internal static string RunLauncherSelfTest()
@@ -1326,12 +1797,30 @@ namespace GoldenReachLauncher
                 throw new InvalidOperationException("ZipSlip sibling bypass!");
             if (!IsPathInsideDir(@"C:\Games\GoldenReach\Game\RESOURCE\a.txt", @"C:\Games\GoldenReach\Game"))
                 throw new InvalidOperationException("ZipSlip false negative!");
-            Version v401 = ParseSemver("v4.0.1");
+
             Version v41 = ParseSemver("v4.1");
-            Version v410 = ParseSemver("v4.10.0");
-            if (!(v41 > v401 && v410 > v41))
+            Version v411 = ParseSemver("v4.1.1");
+            if (!(v411 > v41))
                 throw new InvalidOperationException("SemVer comparison failed!");
-            return "LAUNCHER_SELF_TEST_OK(ZipSlip=OK,SemVer=OK)";
+
+            // P1-19: проверяем строгую секционную запись dgVoodoo.conf (не трогает [Glide]!)
+            string sampleDg = "[Glide]\r\nResolution = max\r\nAntialiasing = 8x\r\n\r\n[DirectX]\r\nVRAM = 1024\r\nResolution = max\r\nAntialiasing = 8x\r\n";
+            string patchedDg = ReplaceSectionKeyStrict(sampleDg, "DirectX", "Resolution", "3840x2160");
+            patchedDg = ReplaceSectionKeyStrict(patchedDg, "DirectX", "Antialiasing", "2x");
+            if (ReadSectionKey(patchedDg, "Glide", "Resolution", "") != "max" ||
+                ReadSectionKey(patchedDg, "Glide", "Antialiasing", "") != "8x" ||
+                ReadSectionKey(patchedDg, "DirectX", "Resolution", "") != "3840x2160" ||
+                ReadSectionKey(patchedDg, "DirectX", "Antialiasing", "") != "2x")
+                throw new InvalidOperationException("P1-19 FAILED: section INI update leaked into [Glide]!");
+
+            // Проверка атомарной записи INI
+            string tmpIni = Path.Combine(Path.GetTempPath(), "gr_test_launcher_" + Guid.NewGuid().ToString("N") + ".ini");
+            string err;
+            if (!WriteAtomicUtf8(tmpIni, "[Launcher]\r\nGamepadEnabled=0\r\n", out err) || !File.Exists(tmpIni))
+                throw new InvalidOperationException("Atomic INI write failed: " + err);
+            File.Delete(tmpIni);
+
+            return "LAUNCHER_V411_OK(ZipSlip=OK,SemVer=OK,SectionIni=OK,AtomicIni=OK)";
         }
     }
 }

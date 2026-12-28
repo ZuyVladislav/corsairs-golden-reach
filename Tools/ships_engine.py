@@ -7,7 +7,7 @@
    - gr_frigate   : Фрегат Лиги Маяков (класс 2, элитный линейный фрегат Лиги)
    - gr_ironclad  : Броненосный Галеон Армады (класс 1, кованая броня и носовой таран)
    - gr_xebec     : Шебека Туманов (класс 4, маневренный корсарский охотник Братства)
-   - gr_flagship  : Архифлагман Предела (класс 1, легендарный 104-пушечный флагман Пятого Флага)
+   - gr_flagship  : Архифлагман Предела (класс 1, легендарный 98-пушечный флагман Пятого Флага)
 2. 6 художественных карточек кораблей 231x193 16-bit TGA (IMAGES/GOODS/SHIPS/<id>_lg.tga).
 3. Русские названия и описания (TEXTS/RUSSIAN/GOODS/SHIPS/<id>.nme/.txt).
 4. Файлы сборки RESOURCE/DESC/<id>.def (на базе проверенных пушек/мачт/парусов донора + наш новый 3D-корпус <id>.cff).
@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import struct
@@ -90,13 +91,13 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         ru_name="Златокрылый Шхунер",
         ru_desc=(
             "Стремительный балтиморский клипер-шхунер новой постройки с бирюзово-золотым "
-            "корпусом, большими золотыми крыльями на носу и панорамной капитанской рубкой. "
+            "корпусом, резным носовым украшением и усиленным набором шпангоутов. "
             "Превосходит обычные шлюпы в скорости, маневренности и прочности корпуса."
         ),
         capacity=650, maxcrew=55, mincrew=15, length=18,
         speedrate="11.2", turnrate=56, hitpoint=1050, draft="5,7", damagemin=350,
-        cannonback="2,0,0", cannonforward="0", cannonstotal=10,
-        buyprice=11500, sellprice=9500, deckcannons="4,0,0", weapon_type=1,
+        cannonback="2,0,0", cannonforward="0", cannonstotal=12,
+        buyprice=11500, sellprice=9500, deckcannons="5,0,0", weapon_type=1,
         hull_rgb=(20, 128, 118), trim_rgb=(242, 198, 72), glow_rgb=(255, 214, 110), accent_rgb=(238, 192, 66),
         hull_strength=0.80, faction_style="synd",
     ),
@@ -118,8 +119,8 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         ),
         capacity=1900, maxcrew=290, mincrew=55, length=38,
         speedrate="14.2", turnrate=44, hitpoint=7400, draft="12,15", damagemin=2400,
-        cannonback="0,2,0", cannonforward="2", cannonstotal=26,
-        buyprice=46000, sellprice=41000, deckcannons="0,11,0", weapon_type=5,
+        cannonback="0,0,2", cannonforward="0", cannonstotal=26,
+        buyprice=46000, sellprice=41000, deckcannons="0,0,12", weapon_type=5,
         hull_rgb=(18, 124, 104), trim_rgb=(244, 202, 76), glow_rgb=(255, 222, 120), accent_rgb=(238, 194, 62),
         hull_strength=0.82, faction_style="synd",
     ),
@@ -141,8 +142,8 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         ),
         capacity=2400, maxcrew=360, mincrew=70, length=46,
         speedrate="12.2", turnrate=36, hitpoint=9600, draft="14,17", damagemin=3200,
-        cannonback="0,2,0", cannonforward="2", cannonstotal=34,
-        buyprice=56000, sellprice=50000, deckcannons="0,15,0", weapon_type=5,
+        cannonback="0,0,2", cannonforward="0", cannonstotal=34,
+        buyprice=56000, sellprice=50000, deckcannons="0,0,16", weapon_type=5,
         hull_rgb=(36, 86, 168), trim_rgb=(232, 238, 246), glow_rgb=(255, 228, 134), accent_rgb=(242, 240, 232),
         hull_strength=0.82, faction_style="leag",
     ),
@@ -164,7 +165,7 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         ),
         capacity=3800, maxcrew=480, mincrew=95, length=38,
         speedrate="8.2", turnrate=22, hitpoint=16800, draft="14,18", damagemin=4800,
-        cannonback="0,0,2", cannonforward="0", cannonstotal=38,
+        cannonback="0,0,2", cannonforward="2", cannonstotal=40,
         buyprice=78000, sellprice=69000, deckcannons="0,0,18", weapon_type=7,
         hull_rgb=(44, 42, 48), trim_rgb=(88, 92, 102), glow_rgb=(255, 72, 42), accent_rgb=(156, 28, 32),
         hull_strength=0.78, faction_style="arma",
@@ -187,8 +188,8 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
         ),
         capacity=1350, maxcrew=195, mincrew=38, length=32,
         speedrate="13.4", turnrate=52, hitpoint=3400, draft="9,12", damagemin=1100,
-        cannonback="2,0,0", cannonforward="0", cannonstotal=16,
-        buyprice=29500, sellprice=26000, deckcannons="7,0,0", weapon_type=3,
+        cannonback="0,2,0", cannonforward="0", cannonstotal=16,
+        buyprice=29500, sellprice=26000, deckcannons="0,7,0", weapon_type=3,
         hull_rgb=(42, 34, 38), trim_rgb=(188, 138, 66), glow_rgb=(255, 168, 52), accent_rgb=(148, 24, 34),
         hull_strength=0.74, faction_style="mist",
     ),
@@ -218,6 +219,83 @@ NEW_SHIPS: tuple[NewShipSpec, ...] = (
 )
 
 NEW_SHIP_BY_ID: dict[str, NewShipSpec] = {s.id: s for s in NEW_SHIPS}
+
+
+def align_def_cannons_to_hull(def_data: bytearray, hull_cff: Path) -> tuple[int, int]:
+    """Исправляет ошибочные ссылки Cannon.clf -> cannon.cff и проецирует бортовые точки пушек (flg=203)
+    на реальную геометрию нового 3D-корпуса hull_cff (чтобы ни одна пушка не висела мимо борта)."""
+    m = read_cff(str(hull_cff))
+    tris: list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]] = []
+    for mesh in m.meshes:
+        verts = mesh.vertices
+        for f in mesh.faces:
+            tris.append((verts[f[0]], verts[f[1]], verts[f[2]]))
+
+    def _ray_x_hits(y: float, z: float) -> list[float]:
+        hits: list[float] = []
+        for a, b, c in tris:
+            ay, az = a[1], a[2]
+            by, bz = b[1], b[2]
+            cy, cz = c[1], c[2]
+            v0y, v0z = cy - ay, cz - az
+            v1y, v1z = by - ay, bz - az
+            v2y, v2z = y - ay, z - az
+            den = v0y * v1z - v1y * v0z
+            if abs(den) < 1e-12:
+                continue
+            u = (v2y * v1z - v1y * v2z) / den
+            v = (v0y * v2z - v2y * v0z) / den
+            if u >= -1e-5 and v >= -1e-5 and (u + v) <= 1.0 + 1e-5:
+                hits.append(a[0] + u * (c[0] - a[0]) + v * (b[0] - a[0]))
+        return hits
+
+    cnt = struct.unpack_from("<I", def_data, 0)[0]
+    fixed_names = 0
+    fixed_pos = 0
+    for i in range(cnt):
+        off = 4 + i * 296
+        cid, flg, parent = struct.unpack_from("<III", def_data, off)
+        if flg != 203:
+            continue
+        nm = bytes(def_data[off + 12 : off + 268]).split(b"\x00", 1)[0].decode("cp1251", "replace")
+        if nm.lower() == "cannon.clf":
+            def_data[off + 12 : off + 268] = b"cannon.cff".ljust(256, b"\x00")
+            fixed_names += 1
+
+        px, py, pz, rx, ry, rz = struct.unpack_from("<6f", def_data, off + 268)
+        ang = ry % (2.0 * math.pi)
+        if abs(math.sin(ang)) <= 0.7:
+            continue
+        hits = _ray_x_hits(py, pz)
+        if hits:
+            continue
+        # Ищем ближайший уровень y (с шагом 0.005) в той же продольной координате pz (или с малым сдвигом z)
+        best: tuple[float, float, float, float] | None = None
+        side_sign = 1.0 if px >= 0.0 else -1.0
+        for dz in (0.0, -0.015, 0.015, -0.03, 0.03, -0.05, 0.05):
+            cand_z = pz + dz
+            for step in range(1, 55):
+                for sy in (-1.0, 1.0):
+                    cand_y = py + sy * step * 0.005
+                    chits = _ray_x_hits(cand_y, cand_z)
+                    if not chits:
+                        continue
+                    same_side = [h for h in chits if h * side_sign > 0.005]
+                    if not same_side:
+                        continue
+                    target_x = max(same_side) if side_sign > 0 else min(same_side)
+                    dist = abs(cand_y - py) + abs(dz) * 1.5
+                    if best is None or dist < best[0]:
+                        best = (dist, target_x, cand_y, cand_z)
+                if best is not None and best[0] <= step * 0.005:
+                    break
+            if best is not None and dz == 0.0:
+                break
+        if best is not None:
+            _, nx, ny, nz = best
+            struct.pack_into("<3f", def_data, off + 268, nx, ny, nz)
+            fixed_pos += 1
+    return fixed_names, fixed_pos
 
 
 def _safe_cp1251(text: str) -> bytes:
@@ -484,12 +562,15 @@ def build_new_ship_textures_and_cards(base_game: Path, target_game: Path) -> dic
         (tgt_txt / f"{spec.id}.nme").write_bytes(_safe_cp1251(spec.ru_name))
         (tgt_txt / f"{spec.id}.txt").write_bytes(_safe_cp1251(spec.ru_desc))
 
-        # 5. Файл сборки DESC/<id>.def (наследуем пушки/мачты/паруса/такелаж донора, подменяем слот [1] на <id>.cff!)
+        # 5. Файл сборки DESC/<id>.def (подменяем слот [1] на <id>.cff, чиним Cannon.clf и выравниваем пушки по корпусу!)
         src_def = base_game / "RESOURCE" / "DESC" / spec.donor_def
         def_data = bytearray(src_def.read_bytes())
         # Слот 1 (cid=1, flg=200) начинается со смещения 4 + 1*296 = 300; имя файла на +12 = 312 (256 байт)
         cff_bytes = f"{spec.id}.cff".encode("cp1251")[:255].ljust(256, b"\x00")
         def_data[312 : 312 + 256] = cff_bytes
+        hull_path = tgt_models / f"{spec.id}.cff"
+        if hull_path.is_file():
+            align_def_cannons_to_hull(def_data, hull_path)
         (tgt_desc / f"{spec.id}.def").write_bytes(bytes(def_data))
 
     # 6. Апгрейд палуб и корпусов ВСЕХ базовых кораблей (без смены цвета, чтобы сохранить узнаваемость, но с чётким деревом!)

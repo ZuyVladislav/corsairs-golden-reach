@@ -59,8 +59,10 @@ PROTECTED_PREFIXES = (
 
 GARBAGE_NAMES = {
     "trace.log", "reshade.log", "reshade-cache", "quicksave.sav", "quicksave.tga", "uninstall.exe",
-    "urla.url", "desktop.ini", "thumbs.db",
+    "urla.url", "desktop.ini", "thumbs.db", "fnd4444.log", "goldenreach_launcher.ini",
 }
+STAGING_MARKER = ".goldenreach_staging_marker"
+RELEASE_VERSION = "v4.1.1"
 
 
 def is_protected_name(stem_lower: str) -> bool:
@@ -185,9 +187,9 @@ def optimize_textures(game_dir: Path) -> dict[str, int]:
 
 
 def apply_release_configs(game_dir: Path, muted: bool = False) -> None:
-    """Выставляет эталонные релизные настройки 1600x900 HD+ и dgVoodoo2 2K/FHD 8x MSAA 60 FPS."""
+    """Выставляет эталонные релизные настройки 1600x900 HD+ и dgVoodoo2 [DirectX] (строго по секциям!)."""
     ini = game_dir / "engine.ini"
-    t = ini.read_bytes().decode("cp1251", "replace")
+    t = ini.read_bytes().decode("cp1251", "replace").replace("\r\n", "\n").replace("\r", "\n")
     pairs = [
         ("WINDOW_WIDTH", "1600"),
         ("WINDOW_HEIGHT", "900"),
@@ -200,27 +202,50 @@ def apply_release_configs(game_dir: Path, muted: bool = False) -> None:
     ]
     for k, v in pairs:
         t = re.sub(rf"(?mi)^([ \t]*{k}[ \t]+).*$", rf"\g<1>{v}", t)
-    ini.write_bytes(t.encode("cp1251", "replace"))
+    ini.write_bytes(t.replace("\n", "\r\n").encode("cp1251", "replace"))
 
     dg = game_dir / "dgVoodoo.conf"
     if dg.is_file():
-        d = dg.read_text("utf-8", errors="replace")
-        for k, v in (
-            ("OutputAPI", "d3d11_fl11_0"),
-            ("FullScreenMode", "true"),
-            ("AppControlledScreenMode", "true"),
-            ("FullscreenAttributes", "fake"),
-            ("CenterAppWindow", "false"),
-            ("SystemHookFlags", "gdi"),
-            ("CaptureMouse", "true"),
-            ("VRAM", "2048"),
-            ("Resolution", "max"),
-            ("Antialiasing", "8x"),
-            ("ExtraEnumeratedResolutions", "1920x1080@60, 2560x1440@60, 3440x1440@60, 3840x2160@60, max@60"),
-            ("FPSLimit", "60"),
-        ):
-            d = re.sub(rf"(?m)^([ \t]*{k}[ \t]*=[ \t]*).*$", rf"\g<1>{v}", d)
-        dg.write_bytes(d.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+        d = dg.read_text("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+        def _set_sec(src: str, sec: str, k: str, v: str) -> str:
+            m = re.search(rf"(?ms)(^\[{re.escape(sec)}\]\n)(.*?)(?=^\[|\Z)", src)
+            if not m:
+                return src
+            b2 = re.sub(rf"(?mi)^([ \t]*{re.escape(k)}[ \t]*=[ \t]*)[^\n]*", rf"\g<1>{v}", m.group(2), count=1)
+            return src[: m.start(2)] + b2 + src[m.end(2) :]
+
+        sec_cfg = {
+            "General": {
+                "OutputAPI": "d3d11_fl11_0",
+                "FullScreenMode": "true",
+                "CaptureMouse": "true",
+                "CenterAppWindow": "false",
+            },
+            "GeneralExt": {
+                "FullscreenAttributes": "fake",
+                "SystemHookFlags": "gdi",
+                "FPSLimit": "60",
+            },
+            "DirectX": {
+                "VRAM": "1024",
+                "Resolution": "max",
+                "Antialiasing": "4x",
+                "AppControlledScreenMode": "true",
+            },
+            "DirectXExt": {
+                "ExtraEnumeratedResolutions": "1920x1080@60, 2560x1440@60, 3440x1440@60, 3840x2160@60, max@60",
+            },
+        }
+        for sec, kv in sec_cfg.items():
+            for k, v in kv.items():
+                d = _set_sec(d, sec, k, v)
+        dg.write_bytes(d.replace("\n", "\r\n").encode("utf-8"))
+
+    # Записываем паспорт установленной версии в Game/golden_reach_version.json (P0-04)
+    (game_dir / "golden_reach_version.json").write_bytes(
+        (f'{{\r\n  "version": "{RELEASE_VERSION}",\r\n  "build": "Definitive Edition"\r\n}}\r\n').encode("utf-8")
+    )
 
     # Гарантируем портативный ReShade.ini без локальных путей разработчика (C:\Users\...) и без CRCRLF
     rs = game_dir / "ReShade.ini"
@@ -296,11 +321,11 @@ README_TXT = """================================================================
        Золотой Предел.exe
      (либо резервный скрипт Играть_Золотой_Предел.bat).
 
-   В лаунчере можно выбрать разрешение и оконный режим, включить/отключить
-   ReShade 6.8, открыть папку сохранений, накатить дельта-патч (.zip) и
-   проверить обновления. При нажатии «Играть» лаунчер автоматически подключит
-   оригинальный CD-образ из DiscImage\\Sea.Dogs.RUS.data.iso и запустит игру
-   в HD+ режиме 1600x900 с Full HD / 2K 3D-рендером и сглаживанием 8x MSAA.
+   В лаунчере можно выбрать масштаб интерфейса, качество 3D-рендера (включая 4K),
+   оконный режим, ReShade 6.8, встроенную поддержку геймпада, открыть папку
+   сохранений, накатить дельта-патч (.zip) и проверить обновления. При нажатии
+   «Играть» лаунчер автоматически подключит оригинальный CD-образ из
+   DiscImage\\Sea.Dogs.RUS.data.iso и запустит игру с ограничением до 60 FPS.
 
    * Если при запуске вдруг появится окно «Вставьте диск Корсары» —
      просто откройте папку DiscImage, нажмите правой кнопкой по файлу
@@ -312,42 +337,46 @@ README_TXT = """================================================================
      (либо через резервный скрипт Настройки_Разрешения.bat):
        • Масштаб интерфейса: 1600x900 (для мониторов) или 1280x720 (крупный UI
          для ноутбуков и игры на 4K-телевизоре с дивана).
-       • Качество 3D-рендера: Авто (родное разрешение экрана), Full HD (1080p),
-         2K QHD (1440p) и 4K Ultra HD (3840x2160, 4x MSAA, 2048 МБ VRAM).
+       • Качество 3D-рендера: Авто (4x MSAA на 4K / 8x до 2K), Full HD (1080p),
+         2K QHD (1440p), 4K Ultra HD (4x MSAA), 4K Лёгкий (2x MSAA) и 4K Макс. FPS (без MSAA).
    - Почему интерфейс работает в 1600x900 / 1280x720, а 3D — вплоть до 4K:
      в оригинальном движке Storm 1.0 нативный 1920x1080+ ломает 2D-карту мира
      и делает шрифты слишком мелкими. Раздельный рендер dgVoodoo2 даёт
-     кристально чёткую 4K 3D-графику при крупном, идеально читаемом интерфейсе!
+     чёткую 4K 3D-графику при крупном, читаемом интерфейсе.
 
-3. УПРАВЛЕНИЕ — КЛАВИАТУРА (WASD) И ГЕЙМПАД (XBOX / PLAYSTATION / USB):
+3. УПРАВЛЕНИЕ — КЛАВИАТУРА (WASD) И ГЕЙМПАД (XBOX / XINPUT • PLAYSTATION / USB):
    Клавиатура и мышь:
    - W / A / S / D      — ходьба / паруса и штурвал корабля
-   - Shift              — бег на суше
-   - E или Пробел       — действие, войти в дверь, говорить, залп из пушек
-   - Enter (в море)     — меню команд (иконка Карты -> выход на Глобальную карту)
-   - Q / V              — камера от 1-го лица на суше
-   - Tab / C            — смена камеры в море (от 3-го / 1-го лица)
-   - F1                 — главное меню / судовой журнал / сохранения / навыки
-   - F3 / F5            — быстрое сохранение
-   - F7 / F9            — быстрая загрузка
+   - Shift              — бег на суше / шаг x10 в магазине / финт в абордаже
+   - E или Пробел       — действие, двери, разговор; Пробел — залп пушек
+   - Enter / Tab        — выбрать иконку / переключить иконку команд в море
+   - Q / C              — режим камеры (море и 1-е лицо на суше) / привязка камеры
+   - 1 / 2 / 3 / 4      — Ядра / Картечь / Книппели / Бомбы
+   - F1 / F2            — журнал, статус, сохранения / быстрое действие на море
+   - F3 / F5            — быстрое сохранение; F7 / F9 — быстрая загрузка
+   - Абордаж            — Стрелки (левый/правый блок), W/A/S/D (4 удара), Shift (финт)
    - ScrollLock         — мгновенно вкл/выкл графические шейдеры ReShade 6.8
 
-   Геймпад (встроен прямо в лаунчер «Золотой Предел.exe», без сторонних утилит!):
-   Поддерживаются Xbox / XInput, Sony DualSense (PS5), DualShock 4 (PS4) и USB HID.
-   Просто включите галочку «Геймпад» в лаунчере и не закрывайте его во время игры:
-   - Левый стик / L3    — ходьба, паруса, штурвал (W/A/S/D) / бег (Shift)
-   - Правый стик / R3   — камера и курсор мыши / режим точности курсора
-   - A (×) / B (○)      — действие, диалог, команды (E) / назад, пауза (Esc)
-   - X (□) / Y (△)      — залп пушек (Пробел) / быстрое действие на море (F2)
-   - RT (R2) / LT (L2)  — клик ЛКМ, выстрел, удар (с вибрацией) / ПКМ, прицел
-   - LB / RB (L1 / R1)  — смена камеры в море (Tab) / ускорение времени (R)
-   - Крестовина (D-Pad) — снаряды 1–4 (ядра/книппели/картечь/бомбы); с LT — стрелки
-   - Back (Share)       — журнал и статус (F1); Start (Options) — пауза (Esc)
-   - Back + LB / RB     — быстрое сохранение (F5) / быстрая загрузка (F9) с дивана!
-   - Back + A/X/Y/B     — Enter / 1-е лицо (Q) / Подзорная труба (Ctrl) / ReShade
+   Геймпад (встроен в «Золотой Предел.exe», по умолчанию выключен — включите
+   галочкой в лаунчере и не закрывайте его во время игры):
+   - Левый стик         — ходьба, паруса, штурвал (W/A/S/D)
+   - Правый стик / R3   — камера и курсор мыши / режим точности курсора (0.42x)
+   - A (×) / X (□)      — действие, реплики, залп (Пробел) / команды, подтвердить (Enter)
+   - B (○) / Y (△)      — назад, пауза (Esc) / быстрое действие на море (F2)
+   - RT (R2) / LT (L2)  — клик ЛКМ (с вибрацией) / бег и шаг x10 (Shift; с крестовиной = стрелки)
+   - LB / RB (L1 / R1)  — переключение иконок в море (Tab) / ускорение времени (R)
+   - L3                 — режим камеры в море и 1-е лицо на суше (Q)
+   - Крестовина (D-Pad) — ↑ Ядра (1), → Картечь (2), ↓ Книппели (3), ← Бомбы (4)
+   - Back (Share/Pad)   — журнал и статус (F1); Start (Options) — пауза (Esc)
+   - Back + LB / RB     — быстрое сохранение (F5 + вибро) / быстрая загрузка (F9)
+   - Back + Y (удерж.)  — подзорная труба (Ctrl, пока удерживаете)
+   - Back + X / A / B   — камера (Q) / привязка камеры (C) / ReShade (ScrollLock)
+   - Back + RT          — правый клик мыши (ПКМ)
+   - Back + Start       — переключение «Обычный режим <-> Режим Абордажа»
+     (в Абордаже: LB/RB = блоки ←/→, Y/X/A/B = 4 удара W/A/S/D, LT = финт Shift)
 
    * Памятка по классам кораблей в оригинальных «Корсарах» (шкала обратная!):
-     Класс 6 — самые лёгкие стартовые корабли (шлюп, «Златокрыл», барк, 10 пушек);
+     Класс 6 — самые лёгкие стартовые корабли (шлюп, «Златокрыл», барк, 10-12 пушек);
      Класс 4–3 — бриги, шебеки, корветы, клиперы; Класс 2 — фрегаты и линейные;
      Класс 1 — гигантские линкоры и 98-пушечный Архифлагман Предела.
 
@@ -356,11 +385,12 @@ README_TXT = """================================================================
      движка 2000 года); их можно в любой момент пропустить клавишей Esc или
      включить оконный режим 1600x900 в лаунчере.
 
-4. ЧТО НОВОГО В ЭТОЙ СБОРКЕ (v4.1 Definitive Edition):
-   - Полная поддержка 4K Ultra HD 3D-рендера (3840x2160, 4x MSAA, 2048 МБ VRAM),
-     режим 4K-ТВ с крупным интерфейсом для игры с дивана и DPI-чёткий лаунчер.
-   - Встроенная поддержка геймпадов (Xbox / XInput, DualSense PS5, DualShock 4,
-     USB HID) с вибрацией, плавным курсором и быстрым сохранением прямо в лаунчере.
+4. ЧТО НОВОГО В ЭТОЙ СБОРКЕ (v4.1.1 Definitive Edition):
+   - Полная поддержка 4K Ultra HD 3D-рендера (3840x2160 с профилями 4x / 2x / без MSAA),
+     режим 4K-ТВ с крупным 1280x720 интерфейсом, безопасный режим Авто и Per-Monitor DPI лаунчер.
+   - Встроенная поддержка геймпадов (Xbox / XInput с вибрацией и валидные WinMM-контроллеры)
+     с защитой от фантомных HID-устройств, ожиданием нейтрали и отдельным режимом Абордажа.
+   - Согласованы позиции орудий на 3D-корпусах и характеристики всех 6 новых кораблей.
    - Полностью новая кампания «Золотой Предел» (4 фракции, 26 островов,
      30 сюжетных миссий, 24 контракта, 5 концовок, 175 переработанных NPC,
      расширенные диалоги ~27,5 тыс. слов, региональные слухи 22 портов,
@@ -389,22 +419,43 @@ README_TXT = """================================================================
 """
 
 
+def _validate_staging_dir(path: Path) -> Path:
+    """Защита от случайного удаления произвольной папки через --staging (P0-07)."""
+    resolved = path.resolve()
+    forbidden = {ROOT.resolve(), SOURCE_GAME.resolve(), PROJECT_PARENT.resolve(), resolved.anchor}
+    if str(resolved) in forbidden or resolved in forbidden:
+        raise ValueError(f"Запрещено использовать {resolved} как staging!")
+    if (resolved / ".git").exists() or (resolved / "ENGINE.exe").exists():
+        raise ValueError(f"Папка {resolved} похожа на репозиторий или игру — удаление запрещено!")
+    if resolved.exists():
+        has_marker = (resolved / STAGING_MARKER).is_file()
+        is_default = (resolved == DEFAULT_STAGING.resolve())
+        if not has_marker and not is_default and any(resolved.iterdir()):
+            raise ValueError(
+                f"Папка {resolved} не пуста и не содержит служебный маркер {STAGING_MARKER} — отказ от очистки!"
+            )
+    return resolved
+
+
 def _safe_rmtree(path: Path) -> None:
-    """Удаляет дерево каталогов на Windows даже если у старых файлов игры стоит атрибут ReadOnly."""
+    """Удаляет проверенную staging-папку на Windows (только после _validate_staging_dir!)."""
+    resolved = _validate_staging_dir(path)
     def _onexc(func, p, _exc):
         try:
             os.chmod(p, stat.S_IWRITE)
             func(p)
         except Exception:
             pass
-    if path.exists():
-        shutil.rmtree(path, onexc=_onexc)
+    if resolved.exists():
+        shutil.rmtree(resolved, onexc=_onexc)
 
 
 def build_stage(staging_dir: Path) -> Path:
+    staging_dir = _validate_staging_dir(staging_dir)
     build_root = staging_dir / "GoldenReach_TestBuild"
     _safe_rmtree(staging_dir)
     build_root.mkdir(parents=True, exist_ok=True)
+    (staging_dir / STAGING_MARKER).write_text("GoldenReach staging directory\n", encoding="utf-8")
 
     dst_game = build_root / "Game"
     print(f"[1/5] Копируем Game -> {dst_game} (исключая мусор и старые сейвы)...", flush=True)
@@ -415,6 +466,8 @@ def build_stage(staging_dir: Path) -> Path:
         for n in names:
             nl = n.lower()
             if nl in GARBAGE_NAMES or (nl.startswith("shot") and nl.endswith(".tga")) or nl.endswith(".bak"):
+                ign.add(n)
+            elif cur.name.upper() == "TEXTURES" and nl.endswith(".log"):
                 ign.add(n)
             elif cur.name.upper() == "SAVES" and cur.parent.name.upper() == "RESOURCE":
                 ign.add(n)

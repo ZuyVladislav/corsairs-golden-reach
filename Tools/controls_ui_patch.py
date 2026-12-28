@@ -128,38 +128,54 @@ def patch_runtime_and_ui_scale(target_game: Path, *, windowed: bool = False) -> 
     #     сохраняет ReShade 6.8, стабильный Alt-Tab, 2K 3D и воспроизведение видео поверх D3D11).
     dg = target_game / "dgVoodoo.conf"
     if dg.is_file():
-        txt = dg.read_text(encoding="utf-8", errors="replace")
+        txt = dg.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
         txt = txt.replace("«Корсары: Под чужим флагом»", "«Корсары II: Золотой Предел»")
-        updates = {
-            "FullScreenMode": "false" if windowed else "true",
-            "AppControlledScreenMode": "false" if windowed else "true",
-            "FullscreenAttributes": "" if windowed else "fake",
-            "SystemHookFlags": "gdi",
-            "CenterAppWindow": "false",
-            "ScalingMode": "stretched_ar",
-            "Brightness": "102",
-            "Color": "108",
-            "Contrast": "104",
-            "CaptureMouse": "false" if windowed else "true",
-            "FreeMouse": "false",
-            "FPSLimit": "60",
-            "dgVoodooWatermark": "false",
-            "Resolution": "max",
-            "Antialiasing": "8x",
-            "VRAM": "2048",
-            "ExtraEnumeratedResolutions": "1920x1080@60, 2560x1440@60, 3440x1440@60, 3840x2160@60, max@60",
-            "Filtering": "16",
-            "TMUFiltering": "16",
-            "PhongShadingWhenPossible": "true",
-            "Default3DRenderFormat": "argb8888",
-            "DitheringEffect": "pure32bit",
-            "FastVideoMemoryAccess": "false",
-            "DisableMipmapping": "false",
+
+        def _set_sec_key(src: str, sec: str, k: str, v: str) -> str:
+            m = re.search(rf"(?ms)(^\[{re.escape(sec)}\]\n)(.*?)(?=^\[|\Z)", src)
+            if not m:
+                return src
+            body = m.group(2)
+            body2 = re.sub(rf"(?mi)^([ \t]*{re.escape(k)}[ \t]*=[ \t]*)[^\n]*", rf"\g<1>{v}", body, count=1)
+            return src[: m.start(2)] + body2 + src[m.end(2) :]
+
+        section_updates = {
+            "General": {
+                "FullScreenMode": "false" if windowed else "true",
+                "ScalingMode": "stretched_ar",
+                "Brightness": "102",
+                "Color": "108",
+                "Contrast": "104",
+                "CaptureMouse": "false" if windowed else "true",
+                "CenterAppWindow": "false",
+            },
+            "GeneralExt": {
+                "FullscreenAttributes": "" if windowed else "fake",
+                "SystemHookFlags": "gdi",
+                "FreeMouse": "false",
+                "FPSLimit": "60",
+            },
+            "DirectX": {
+                "VRAM": "1024",
+                "Filtering": "16",
+                "Resolution": "max",
+                "Antialiasing": "4x",
+                "AppControlledScreenMode": "false" if windowed else "true",
+                "PhongShadingWhenPossible": "true",
+                "dgVoodooWatermark": "false",
+                "FastVideoMemoryAccess": "false",
+                "DisableMipmapping": "false",
+            },
+            "DirectXExt": {
+                "ExtraEnumeratedResolutions": "1920x1080@60, 2560x1440@60, 3440x1440@60, 3840x2160@60, max@60",
+                "DitheringEffect": "pure32bit",
+                "Default3DRenderFormat": "argb8888",
+            },
         }
-        for key, val in updates.items():
-            if re.search(rf"(?m)^[ \t]*{key}[ \t]*=", txt):
-                txt = re.sub(rf"(?m)^([ \t]*{key}[ \t]*=[ \t]*)[^\r\n]*", rf"\g<1>{val}", txt)
-        dg.write_text(txt, encoding="utf-8")
+        for sec_name, kv in section_updates.items():
+            for key, val in kv.items():
+                txt = _set_sec_key(txt, sec_name, key, val)
+        dg.write_bytes(txt.replace("\n", "\r\n").encode("utf-8"))
 
     # Понятные подсказки клавиш, грамотные заголовки Магазина/Верфи и фикс опечатки «Выхот» в interface.ini
     iface = target_game / "RESOURCE" / "TEXTS" / "RUSSIAN" / "INI" / "interface.ini"

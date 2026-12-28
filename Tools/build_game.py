@@ -28,6 +28,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import shutil
 import subprocess
 import sys
 import time
@@ -38,7 +40,19 @@ ROOT_DIR = SCRIPT_DIR.parent
 PROJECT_PARENT = ROOT_DIR.parent
 DEFAULT_BASE = PROJECT_PARENT / "Game"
 DEFAULT_TARGET = ROOT_DIR / "Game"
-BLENDER_EXE = Path(r"C:\Tools\Blender\blender-4.5.9-windows-x64\blender.exe")
+
+
+def _resolve_blender() -> Path:
+    env_b = os.environ.get("BLENDER_EXE", "").strip()
+    if env_b:
+        return Path(env_b)
+    w = shutil.which("blender")
+    if w:
+        return Path(w)
+    return Path(r"C:\Tools\Blender\blender-4.5.9-windows-x64\blender.exe")
+
+
+BLENDER_EXE = _resolve_blender()
 
 
 def _run_step(title: str, cmd: list[str]) -> None:
@@ -179,8 +193,13 @@ def main() -> int:
         py, str(SCRIPT_DIR / "verify_story.py"), str(base), str(target),
     ])
 
+    # Записываем паспорт версии
+    (target / "golden_reach_version.json").write_text(
+        '{\n  "version": "v4.1.1",\n  "build": "Definitive Edition"\n}\n', encoding="utf-8"
+    )
+
     print(f"\n============================================================")
-    print(f"[BUILD] ГОТОВО! «Корсары II: Золотой Предел» v4.0.1 Definitive Edition собраны в {target}")
+    print(f"[BUILD] ГОТОВО! «Корсары II: Золотой Предел» v4.1.1 Definitive Edition собраны в {target}")
     print(f"[BUILD] Время полной сборки: {time.perf_counter() - t_all:.1f}s")
     print(f"============================================================")
     return 0
